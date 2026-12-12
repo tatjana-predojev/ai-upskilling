@@ -1,0 +1,6 @@
+.env
+.idea/
+predictions/
+__pycache__/
+.venv/
+.ruff_cache/
