@@ -16,9 +16,10 @@ resolution-markers = [
 [[package]]
 name = "ai-upskilling"
 version = "0.1.0"
-source = { editable = "." }
+source = { virtual = "." }
 dependencies = [
     { name = "datasets" },
+    { name = "httpx" },
     { name = "litellm" },
     { name = "modal" },
     { name = "python-dotenv" },
@@ -27,6 +28,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "datasets", specifier = ">=5.2.0" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "litellm", specifier = ">=1.113.3" },
     { name = "modal", specifier = ">=1.7.0" },
     { name = "python-dotenv", specifier = ">=1.2.4" },

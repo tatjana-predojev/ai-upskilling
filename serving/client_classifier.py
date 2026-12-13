@@ -64,8 +64,9 @@ async def classify(idx: int, doc: str, gold: str, labels: list[str], which: str)
     system = ("Classify the financial document into exactly one of these types.\n"
               + "\n".join(labels))
     rec = dict(id=idx, model=which, gold=gold, pred=None, correct=False,
-               latency_s=None, prompt_tokens=None, completion_tokens=None, error=None)
+               started_at=time.time(), latency_s=None, prompt_tokens=None, completion_tokens=None, error=None)
     t0 = time.perf_counter()
+    rec["started_at"] = time.time()
     try:
         r = await litellm.acompletion(
             **MODELS[which],
@@ -83,7 +84,7 @@ async def classify(idx: int, doc: str, gold: str, labels: list[str], which: str)
     return rec
 
 
-async def run(which: str, sample, labels: list[str], concurrency: int) -> tuple[list[dict], float]:
+async def run(which: str, sample, labels: list[str], concurrency: int) -> list[dict]:
     sem = asyncio.Semaphore(concurrency)
 
     # untimed warmup request, so first-request overhead is not part of the metrics
@@ -93,21 +94,24 @@ async def run(which: str, sample, labels: list[str], concurrency: int) -> tuple[
         async with sem:
             return await classify(i, doc, gold, labels, which)
 
-    t0 = time.perf_counter()
     recs = await asyncio.gather(*(
         one(i, d, y) for i, (d, y) in enumerate(zip(sample["generated_text"], sample["document_type"]))
     ))
-    return list(recs), time.perf_counter() - t0
+    return list(recs)
 
 
-def summarize(which: str, recs: list[dict], seconds: float) -> None:
+def summarize(recs: list[dict]) -> None:
+    which = recs[0]["model"]
     ok = [r for r in recs if r["error"] is None]
     lat = sorted(r["latency_s"] for r in ok)
     acc = sum(r["correct"] for r in recs) / len(recs)
     p = lambda q: lat[min(len(lat) - 1, int(q * len(lat)))] if lat else float("nan")
-    print(f"{which}: accuracy={acc:.1%} errors={len(recs) - len(ok)} seconds={seconds:.1f} "
-          f"req/s={len(recs) / seconds:.2f} "
-          f"latency p50={statistics.median(lat) if lat else float('nan'):.2f}s p95={p(0.95):.2f}s")
+    line = (f"{which}: n={len(recs)} accuracy={acc:.1%} errors={len(recs) - len(ok)} "
+            f"latency p50={statistics.median(lat) if lat else float('nan'):.2f}s p95={p(0.95):.2f}s")
+    if all(r.get("started_at") for r in recs):  # files from older runs have no timestamps
+        seconds = max(r["started_at"] + r["latency_s"] for r in recs) - min(r["started_at"] for r in recs)
+        line += f" seconds={seconds:.1f} req/s={len(recs) / seconds:.2f}"
+    print(line)
 
 
 def main() -> None:
@@ -116,7 +120,14 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=200)
     ap.add_argument("--concurrency", type=int, default=8)
     ap.add_argument("--out", type=Path, default=Path("predictions"))
+    ap.add_argument("--summarize", nargs="+", type=Path, metavar="JSONL",
+                    help="only print the summary of saved prediction files, without running anything")
     args = ap.parse_args()
+    if args.summarize:
+        for path in args.summarize:
+            print(path.name)
+            summarize([json.loads(line) for line in path.read_text().splitlines()])
+        return
     if "qwen" in args.models and not os.getenv("MODAL_PROXY_TOKEN"):
         ap.error("MODAL_PROXY_TOKEN (Modal proxy token) is not set in .env")
 
@@ -129,10 +140,10 @@ def main() -> None:
     for which in args.models:
         if which == "qwen":
             print(f"qwen: server healthy after {wait_until_healthy():.0f}s (cold start, excluded from metrics)")
-        recs, seconds = asyncio.run(run(which, sample, labels, args.concurrency))
+        recs = asyncio.run(run(which, sample, labels, args.concurrency))
         path = args.out / f"{which}_{stamp}.jsonl"
         path.write_text("".join(json.dumps(r) + "\n" for r in recs))
-        summarize(which, recs, seconds)
+        summarize(recs)
         print(f"  saved {path}")
 
 

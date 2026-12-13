@@ -9,14 +9,8 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "datasets>=5.2.0",
+    "httpx>=0.29.0",
     "litellm>=1.113.3",
     "modal>=1.7.0",
     "python-dotenv>=1.2.4",
 ]
-
-[project.scripts]
-ai-upskilling = "ai_upskilling:main"
-
-[build-system]
-requires = ["uv_build>=0.13.5,<0.14.0"]
-build-backend = "uv_build"
