@@ -6,6 +6,7 @@ import statistics
 import time
 from pathlib import Path
 
+import httpx
 import litellm
 from datasets import load_dataset
 from dotenv import load_dotenv
@@ -15,9 +16,31 @@ load_dotenv()
 VLLM_URL = "https://tatjana-predojev--doc-router-vllm-server-dev.us-east.modal.direct/v1"
 MODELS = {
     "qwen": dict(model="hosted_vllm/qwen", api_base=VLLM_URL,
-                 api_key=os.environ["MODAL_PROXY_TOKEN"]),  # sent as "Authorization: Bearer <key>"
+                 api_key=os.getenv("MODAL_PROXY_TOKEN")),  # sent as "Authorization: Bearer <key>"
     "openai": dict(model="openai/gpt-4.1-mini"),
 }
+
+
+def wait_until_healthy(timeout_s: float = 30 * 60, interval_s: float = 5) -> float:
+    """Block until the vLLM server answers GET /health with 200; return seconds waited.
+
+    Covers the container cold start so it never lands in the load-test numbers.
+    """
+    url = VLLM_URL.removesuffix("/v1") + "/health"
+    headers = {"Authorization": f"Bearer {MODELS['qwen']['api_key']}"}
+    t0 = time.perf_counter()
+    while True:
+        try:
+            if httpx.get(url, headers=headers, timeout=10).status_code == 200:
+                return time.perf_counter() - t0
+            status = "not ready"
+        except httpx.HTTPError as e:
+            status = type(e).__name__
+        waited = time.perf_counter() - t0
+        if waited > timeout_s:
+            raise TimeoutError(f"{url} not healthy after {waited:.0f}s (last: {status})")
+        print(f"  waiting for server ({status}), {waited:.0f}s elapsed...", flush=True)
+        time.sleep(interval_s)
 
 
 def response_format(labels: list[str]) -> dict:
@@ -63,6 +86,8 @@ async def classify(idx: int, doc: str, gold: str, labels: list[str], which: str)
 async def run(which: str, sample, labels: list[str], concurrency: int) -> tuple[list[dict], float]:
     sem = asyncio.Semaphore(concurrency)
 
+    # untimed warmup request, so first-request overhead is not part of the metrics
+    await classify(-1, sample["generated_text"][0], sample["document_type"][0], labels, which)
 
     async def one(i, doc, gold):
         async with sem:
@@ -92,8 +117,8 @@ def main() -> None:
     ap.add_argument("--concurrency", type=int, default=8)
     ap.add_argument("--out", type=Path, default=Path("predictions"))
     args = ap.parse_args()
-    if "qwen" in args.models and not os.getenv("api_key"):
-        ap.error("api_key (Modal proxy token) is not set in .env")
+    if "qwen" in args.models and not os.getenv("MODAL_PROXY_TOKEN"):
+        ap.error("MODAL_PROXY_TOKEN (Modal proxy token) is not set in .env")
 
     ds = load_dataset("gretelai/synthetic_pii_finance_multilingual", split="test")
     labels = sorted(set(ds["document_type"]))
@@ -102,6 +127,8 @@ def main() -> None:
     stamp = time.strftime("%Y%m%d-%H%M%S")
 
     for which in args.models:
+        if which == "qwen":
+            print(f"qwen: server healthy after {wait_until_healthy():.0f}s (cold start, excluded from metrics)")
         recs, seconds = asyncio.run(run(which, sample, labels, args.concurrency))
         path = args.out / f"{which}_{stamp}.jsonl"
         path.write_text("".join(json.dumps(r) + "\n" for r in recs))
