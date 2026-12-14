@@ -14,3 +14,12 @@ dependencies = [
     "modal>=1.7.0",
     "python-dotenv>=1.2.4",
 ]
+
+[dependency-groups]
+analysis = [
+    "jupyterlab>=4.6.7",
+    "lightgbm>=4.7.0",
+    "matplotlib>=3.11.2",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.10.0",
+]
