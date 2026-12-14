@@ -61,10 +61,12 @@ def analyse(path: Path, cpu_cores: float, mem_gib: float) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="+", type=Path, help="prediction .jsonl files")
-    ap.add_argument("--cpu-cores", type=float, default=2.0,
-                    help="physical cores billed for the vLLM container (check Modal's usage page)")
-    ap.add_argument("--mem-gib", type=float, default=16.0,
-                    help="memory billed for the vLLM container in GiB (check Modal's usage page)")
+    ap.add_argument("--cpu-cores", type=float, default=1.0,
+                    help="physical cores billed for the vLLM container; ~1 measured on 2026-12-14 "
+                         "(Modal usage: CPU cost / L4 cost x 0.000206 / 0.0000131)")
+    ap.add_argument("--mem-gib", type=float, default=0.0,
+                    help="memory billed for the vLLM container in GiB; Modal's usage page showed no "
+                         "separate memory line on 2026-12-14, so it is left out by default")
     args = ap.parse_args()
 
     rows = [analyse(f, args.cpu_cores, args.mem_gib) for f in args.files]

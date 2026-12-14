@@ -106,8 +106,9 @@ Prints USD per 1,000 documents for each file:
 - **OpenAI:** recorded prompt and completion tokens times the gpt-4.1-mini list price. Cached-input
   discounts are not counted, so this is an upper bound.
 - **Qwen:** the run's wall time times the Modal container price (L4 + CPU + memory). That is the cost
-  at full load. `--cpu-cores` and `--mem-gib` (defaults 2 and 16) should match what Modal's usage page
-  shows for the `doc-router-vllm` app.
+  at full load. `--cpu-cores` and `--mem-gib` default to 1 and 0, measured from Modal's usage page on
+  2026-12-14 (L4 $0.13, CPU $0.01, no memory line). Cores = (CPU cost / L4 cost) x
+  (0.000206 / 0.0000131).
 - **Break-even utilization:** how busy the container must be on average before self-hosting stops
   being cheaper than the API. Idle time while the container is up (scaledown window,
   `min_containers=1`) is billed too.
