@@ -59,9 +59,14 @@ def response_format(labels: list[str]) -> dict:
     }
 
 
-async def classify(idx: int, doc: str, gold: str, labels: list[str], which: str) -> dict:
+def messages(doc: str, labels: list[str]) -> list[dict]:
+    """The classification prompt; long documents are cut to 12,000 characters."""
     system = ("Classify the financial document into exactly one of these types.\n"
               + "\n".join(labels))
+    return [{"role": "system", "content": system}, {"role": "user", "content": doc[:12000]}]
+
+
+async def classify(idx: int, doc: str, gold: str, labels: list[str], which: str) -> dict:
     rec = dict(id=idx, model=which, gold=gold, pred=None, correct=False,
                started_at=time.time(), latency_s=None, prompt_tokens=None, completion_tokens=None, error=None)
     t0 = time.perf_counter()
@@ -69,7 +74,7 @@ async def classify(idx: int, doc: str, gold: str, labels: list[str], which: str)
     try:
         r = await litellm.acompletion(
             **MODELS[which],
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": doc[:12000]}],
+            messages=messages(doc, labels),
             temperature=0, max_tokens=50,
             response_format=response_format(labels),
         )
