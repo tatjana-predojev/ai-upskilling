@@ -11,16 +11,16 @@ Work one step per session: read the step, propose a plan, wait for approval, imp
 ## Step 1: Golden set
 
 `eval/golden.py` samples 300 documents from the **test** split, excluding the 1,000-document LLM
-sample. The sample is stratified by `document_type` and `language`, with at least 3 per class. It
-writes `data/golden_v1_candidates.csv` (`id`, `language`, `document_type`, `text`, and blank
-`reviewed_label` and `note`). A second command runs MinHash (`datasketch`, about 0.8 Jaccard on
-5-word shingles) against the training split, drops near-duplicates, freezes the reviewed file to
-`data/golden_v1.jsonl` and prints its SHA-256.
+sample. The sample is stratified by `document_type` and `language`, with at least 3 per class. It runs
+MinHash (`datasketch`, about 0.8 Jaccard on 5-word shingles) against the training split, drops
+near-duplicates, writes `data/golden_v1.jsonl` (`id`, `language`, `document_type`, `text`) and prints
+its SHA-256.
 
-Human step: review the CSV and fill `reviewed_label` and `note` where the label is wrong or ambiguous.
+Labels are the dataset's own `document_type`, with no manual review. They are synthetic and may be
+noisy, so state that limitation next to the results.
 
 Done when: `data/golden_v1.jsonl` is committed, its hash is recorded in `CLAUDE.md`, and
-`data/README.md` reports how many labels changed and why.
+`data/README.md` records the sampling, the deduplication counts and the unreviewed-label caveat.
 
 ## Step 2: One predictor interface for every model
 
