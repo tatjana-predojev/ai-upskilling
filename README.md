@@ -24,3 +24,20 @@ Zero-shot classification of 1,000 documents at concurrency 32, output constraine
 - 3.8% utilization is about 2.3 minutes of real work per hour the container is up. Idle time is
   the main cost risk of self-hosting, which is why the scaledown window and `min_containers` matter.
 - Numbers come from [`serving/cost_analysis.py`](serving/cost_analysis.py), with prices checked on 14 December 2026.
+
+## Classical baseline: TF-IDF + LightGBM (14 December 2026)
+
+Same 1,000 test documents as above. Notebook: [`baseline/tfidf_lightgbm.ipynb`](baseline/tfidf_lightgbm.ipynb).
+
+| Model                                      | Accuracy | Macro-F1 | Throughput                        |
+|--------------------------------------------|----------|----------|-----------------------------------|
+| TF-IDF + LightGBM (trained on 5,000 docs)  | 85.9%    | 0.800    | about 7,600 docs/s, laptop CPU    |
+| TF-IDF + logistic regression (full test)   | 81.3%    | 0.745    | -                                 |
+| Qwen3-4B zero-shot (vLLM, L4, FP8)         | 76.2%    | -        | 16.85 docs/s                      |
+| gpt-4.1-mini zero-shot (OpenAI)            | 87.5%    | -        | 47.96 docs/s                      |
+
+- A classical model trained on a tenth of the data is 10 points above zero-shot Qwen and 1.6 points
+  below gpt-4.1-mini, at practically no cost. This is the bar the LLMs have to beat.
+- Macro-F1 is well below accuracy, so some rare classes are weak. See the per-class table and the
+  confused pairs in the notebook.
+- On the full test split, LightGBM scores 85.5% accuracy and 0.808 macro-F1. Training on all documents is the next run.
