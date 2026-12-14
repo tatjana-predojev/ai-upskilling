@@ -1,0 +1,69 @@
+# ai-upskilling
+
+Portfolio project for AI application engineer roles: serve, evaluate and fine-tune LLMs on one task,
+**financial document routing**. That means classifying a document by type so it reaches the right
+back-office queue. Three model families compete on quality, calibration, latency and cost: a
+self-hosted LLM (`qwen`), a fine-tuned BERT-like encoder (`encoder`) and an API LLM (`openai`).
+Every new experiment, table and figure includes all three. TF-IDF + LightGBM is the classical
+reference baseline, not a main competitor. The README is the public
+summary of results, so keep it accurate.
+
+## Fixed choices (do not change without asking)
+
+- Dataset: `gretelai/synthetic_pii_finance_multilingual` (Apache 2.0). Splits `train` / `test`.
+- Label: `document_type`. Text: `generated_text`. Also used: `language`, `expanded_type`.
+- Seed: `0` everywhere.
+- LLM comparison sample: `test.shuffle(seed=0).select(range(1000))`. Every model is scored on these
+  same 1,000 documents. Prediction `id` = position in this sample.
+- Self-hosted LLM: `Qwen/Qwen3-4B-Instruct-2507`, vLLM on a Modal L4 with `--quantization fp8`,
+  served as `qwen`.
+- Fine-tuned encoder: `FacebookAI/xlm-roberta-base` (multilingual), fine-tuned on the `train`
+  split on a Modal L4, served as `encoder`. Batch inference on Modal, cost measured in L4 seconds.
+- API LLM: OpenAI `gpt-4.1-mini`. This is the only paid API, so don't add other providers.
+- Output is constrained to the label list with a strict JSON schema `{"label": <enum>}` (see
+  `serving/client_classifier.py`).
+
+## Layout
+
+- `serving/serve_vllm.py`: Modal app `doc-router-vllm` (vLLM OpenAI-compatible server, proxy auth on).
+- `serving/client_classifier.py`: async client for `qwen` and `openai`. Writes `predictions/*.jsonl`.
+  The `encoder` writes predictions in the same format (from `training/`, see `docs/phase2.md` Step 4).
+- `serving/cost_analysis.py`: USD per 1,000 docs from prediction files. Prices are constants with a date.
+- `baseline/tfidf_lightgbm.ipynb`: exploration plus the TF-IDF + LightGBM and logistic regression baseline.
+- `predictions/`: git-ignored model outputs. `results/`: committed summaries and figures.
+- Phase 2 (evaluation harness) specs: `docs/phase2.md`. New code goes in `eval/`, `training/`,
+  `data/`, `tests/`.
+
+## Commands
+
+```bash
+uv sync --group analysis                      # deps incl. notebook/analysis extras
+uv run modal deploy serving/serve_vllm.py     # start the Qwen server (GPU billed while up)
+uv run modal app logs doc-router-vllm         # wait for "Application startup complete"
+uv run modal app stop doc-router-vllm         # always stop at the end of a session
+uv run serving/client_classifier.py --models qwen openai --n 1000 --concurrency 32
+uv run serving/client_classifier.py --summarize predictions/*.jsonl
+uv run serving/cost_analysis.py predictions/<qwen>.jsonl predictions/<openai>.jsonl
+uv run --group analysis jupyter lab
+```
+
+The Modal URL is set in `VLLM_URL` in `serving/client_classifier.py`.
+
+## Secrets (`.env`, never commit)
+
+`HF_TOKEN`, `OPENAI_API_KEY`, `MODAL_PROXY_TOKEN` (format `wk-<id>.ws-<secret>`, sent as
+`Authorization: Bearer ...`). Modal also has a secret named `huggingface` with `HF_TOKEN`.
+
+## Rules for the coding agent
+
+- Ask before running anything that costs money or needs the GPU: `modal deploy`/`run`, OpenAI calls
+  beyond a `--n 5` smoke test. Never leave a Modal app running.
+- Hugging Face downloads, the Modal endpoint and the OpenAI API are available only on the developer's
+  machine.
+- Before saying a task is done, run its "done when" checks (`docs/phase2.md`) and `uv run pytest` if
+  tests exist.
+- Python 3.12, uv for dependencies (`uv add`, groups for optional extras), type hints, small pure
+  functions, `argparse` CLIs runnable with `uv run`.
+- Cache model predictions. Never re-call an API for results that already exist for the same model and
+  golden-set version.
+- One step per branch and pull request. Commit messages say what changed and why.
