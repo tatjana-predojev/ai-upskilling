@@ -29,7 +29,26 @@ def load(path: Path) -> list[dict]:
 
 
 def wall_seconds(recs: list[dict]) -> float:
-    return max(r["started_at"] + r["latency_s"] for r in recs) - min(r["started_at"] for r in recs)
+    """Time spent running: first request to last answer, summed over runs (run_id, if recorded)."""
+    runs: dict[str | None, list[dict]] = {}
+    for r in recs:
+        runs.setdefault(r.get("run_id"), []).append(r)
+    return sum(max(r["started_at"] + r["latency_s"] for r in run) - min(r["started_at"] for r in run)
+               for run in runs.values())
+
+
+def modal_per_s(cpu_cores: float, mem_gib: float) -> float:
+    return MODAL_L4_PER_S + cpu_cores * MODAL_CPU_CORE_PER_S + mem_gib * MODAL_MEM_GIB_PER_S
+
+
+def cost_usd(recs: list[dict], model: str, cpu_cores: float = 1.0, mem_gib: float = 0.0) -> float:
+    """Total cost of the recorded calls: tokens x list price (API) or wall time x container price."""
+    if model in OPENAI_PRICES:
+        p = OPENAI_PRICES[model]
+        # Cached tokens are not recorded, so this is the list-price upper bound.
+        return sum((r["prompt_tokens"] or 0) * p["input"] + (r["completion_tokens"] or 0) * p["output"]
+                   for r in recs if r["error"] is None) / 1e6
+    return modal_per_s(cpu_cores, mem_gib) * wall_seconds(recs)
 
 
 def analyse(path: Path, cpu_cores: float, mem_gib: float) -> dict:
@@ -44,16 +63,11 @@ def analyse(path: Path, cpu_cores: float, mem_gib: float) -> dict:
                accuracy=sum(r["correct"] for r in recs) / n,
                prompt_per_doc=prompt / max(len(ok), 1), completion_per_doc=completion / max(len(ok), 1),
                seconds=seconds, docs_per_s=n / seconds)
+    row["cost_per_1k"] = cost_usd(recs, model, cpu_cores, mem_gib) / n * 1000
     if model in OPENAI_PRICES:
-        p = OPENAI_PRICES[model]
-        # Cached tokens are not recorded, so this is the list-price upper bound.
-        cost = (prompt * p["input"] + completion * p["output"]) / 1e6
-        row["cost_per_1k"] = cost / n * 1000
         row["basis"] = "tokens x list price"
     else:
-        per_s = MODAL_L4_PER_S + cpu_cores * MODAL_CPU_CORE_PER_S + mem_gib * MODAL_MEM_GIB_PER_S
-        row["cost_per_1k"] = per_s * seconds / n * 1000
-        row["per_hour"] = per_s * 3600
+        row["per_hour"] = modal_per_s(cpu_cores, mem_gib) * 3600
         row["basis"] = f"L4 + {cpu_cores:g} cores + {mem_gib:g} GiB at full load"
     return row
 

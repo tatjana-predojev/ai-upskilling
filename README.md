@@ -4,6 +4,12 @@ Serving, evaluating and fine-tuning LLMs on a financial document routing task: c
 from [`gretelai/synthetic_pii_finance_multilingual`](https://huggingface.co/datasets/gretelai/synthetic_pii_finance_multilingual)
 by `document_type`. Setup and scripts are in [`serving/`](serving/README.md).
 
+## Leaderboard (golden set)
+
+[`results/leaderboard.md`](results/leaderboard.md) scores every model on the same 300 documents, with
+about equal numbers per class: quality, calibration, latency and cost. The fine-tuned encoder is not
+on it yet.
+
 ## Results: self-hosted vs. API (14 December 2026)
 
 Zero-shot classification of 1,000 documents at concurrency 32, output constrained to the label list.
@@ -40,4 +46,7 @@ Same 1,000 test documents as above. Notebook: [`baseline/tfidf_lightgbm.ipynb`](
   below gpt-4.1-mini, at practically no cost. This is the bar the LLMs have to beat.
 - Macro-F1 is well below accuracy, so some rare classes are weak. See the per-class table and the
   confused pairs in the notebook.
-- On the full test split, LightGBM scores 85.5% accuracy and 0.808 macro-F1. Training on all documents is the next run.
+- On the full test split, LightGBM trained on 5,000 docs scores 85.5% accuracy and 0.808 macro-F1.
+- Trained on all 50,346 docs ([`eval/classical.py`](eval/classical.py), LightGBM learning rate 0.05),
+  full-test accuracy and macro-F1 are 96.7% and 0.957 for LightGBM, and 95.9% and 0.948 for logistic
+  regression.

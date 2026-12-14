@@ -41,6 +41,8 @@ class ClassicalPredictor:
             self.vectorizer = joblib.load(model_dir / "tfidf.joblib")
             self.model = joblib.load(model_dir / f"{name}.joblib")
             self.classes = joblib.load(model_dir / "classes.joblib")
+            if name == "lgbm":
+                self.model.set_params(n_jobs=1)  # one core, which is what the cost estimate assumes
         except FileNotFoundError as e:
             raise SystemExit(f"{e.filename} not found: run `uv run eval/classical.py` first") from e
 
