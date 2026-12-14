@@ -13,6 +13,7 @@ dependencies = [
     "httpx>=0.29.0",
     "lightgbm>=4.7.0",
     "litellm>=1.113.3",
+    "matplotlib>=3.11.2",
     "modal>=1.7.0",
     "python-dotenv>=1.2.4",
     "scikit-learn>=1.10.0",
@@ -28,7 +29,6 @@ packages = ["eval", "serving"]
 [dependency-groups]
 analysis = [
     "jupyterlab>=4.6.7",
-    "matplotlib>=3.11.2",
     "pandas>=3.1.2",
 ]
 dev = [
