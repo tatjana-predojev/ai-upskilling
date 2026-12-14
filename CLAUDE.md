@@ -43,7 +43,7 @@ summary of results, so keep it accurate.
 uv sync --group analysis                      # deps incl. notebook/analysis extras
 uv run pytest
 uv run eval/golden.py                         # rebuild the golden set (same hash expected)
-uv run eval/classical.py                      # train TF-IDF + logreg / LightGBM into models/ (~10 min)
+uv run eval/classical.py                      # train TF-IDF + logreg / LightGBM into models/ (~40 min)
 uv run eval/predict.py --model lgbm --n 20    # or logreg, qwen, openai; cached in predictions/
 uv run modal deploy serving/serve_vllm.py     # start the Qwen server (GPU billed while up)
 uv run modal app logs doc-router-vllm         # wait for "Application startup complete"

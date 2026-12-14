@@ -34,7 +34,7 @@ def fit_lgbm(X, y) -> lgb.LGBMClassifier:
     """LightGBM with early stopping on a stratified 10% validation split."""
     X_tr, X_val, y_tr, y_val = train_test_split(X, y, test_size=0.1, stratify=y, random_state=SEED)
     model = lgb.LGBMClassifier(
-        objective="multiclass", n_estimators=1000, learning_rate=0.1, num_leaves=31,
+        objective="multiclass", n_estimators=1000, learning_rate=0.05, num_leaves=31,
         min_child_samples=10, colsample_bytree=0.3, n_jobs=-1, verbose=-1, random_state=SEED,
     )
     return model.fit(X_tr, y_tr, eval_X=X_val, eval_y=y_val,
