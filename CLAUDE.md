@@ -15,6 +15,9 @@ summary of results, so keep it accurate.
 - Seed: `0` everywhere.
 - LLM comparison sample: `test.shuffle(seed=0).select(range(1000))`. Every model is scored on these
   same 1,000 documents. Prediction `id` = position in this sample.
+- Golden set: `data/golden_v1.jsonl`, 300 `test` documents outside the LLM sample (`data/README.md`).
+  SHA-256 `9530d1fc45ca2451b2c5ebee9911746aafbad44b3a1f362b5d8190b4e564951b`. Never edit it; a change
+  means a new version.
 - Self-hosted LLM: `Qwen/Qwen3-4B-Instruct-2507`, vLLM on a Modal L4 with `--quantization fp8`,
   served as `qwen`.
 - Fine-tuned encoder: `FacebookAI/xlm-roberta-base` (multilingual), fine-tuned on the `train`
@@ -38,6 +41,8 @@ summary of results, so keep it accurate.
 
 ```bash
 uv sync --group analysis                      # deps incl. notebook/analysis extras
+uv run pytest
+uv run eval/golden.py                         # rebuild the golden set (same hash expected)
 uv run modal deploy serving/serve_vllm.py     # start the Qwen server (GPU billed while up)
 uv run modal app logs doc-router-vllm         # wait for "Application startup complete"
 uv run modal app stop doc-router-vllm         # always stop at the end of a session

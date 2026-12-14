@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "datasets>=5.2.0",
+    "datasketch>=2.0.0",
     "httpx>=0.29.0",
     "litellm>=1.113.3",
     "modal>=1.7.0",
@@ -23,3 +24,10 @@ analysis = [
     "pandas>=3.1.2",
     "scikit-learn>=1.10.0",
 ]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
