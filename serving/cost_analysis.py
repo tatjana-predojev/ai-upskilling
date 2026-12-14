@@ -1,0 +1,92 @@
+"""Cost per 1,000 documents: self-hosted Qwen on Modal vs. the OpenAI API.
+
+Reads the prediction files written by client_classifier.py and prints a Markdown table.
+
+    uv run serving/cost_analysis.py predictions/qwen_*.jsonl predictions/openai_*.jsonl
+
+OpenAI cost comes from the recorded tokens times the list price.
+Qwen cost comes from the run's wall time times the Modal container price (GPU + CPU + memory).
+That is the cost at full load: the container was busy for the whole run. The break-even column
+says how busy a container must be on average before self-hosting stops being cheaper than OpenAI.
+"""
+import argparse
+import json
+from pathlib import Path
+
+# Prices checked 2026-12-14. Update them here when they change.
+# OpenAI, standard tier, USD per 1M tokens: https://developers.openai.com/api/docs/pricing
+OPENAI_PRICES = {
+    "openai": {"input": 0.40, "cached_input": 0.10, "output": 1.60},  # gpt-4.1-mini
+}
+# Modal, USD per second: https://modal.com/pricing
+MODAL_L4_PER_S = 0.000206
+MODAL_CPU_CORE_PER_S = 0.0000131  # per physical core (= 2 vCPU)
+MODAL_MEM_GIB_PER_S = 0.00000222
+
+
+def load(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def wall_seconds(recs: list[dict]) -> float:
+    return max(r["started_at"] + r["latency_s"] for r in recs) - min(r["started_at"] for r in recs)
+
+
+def analyse(path: Path, cpu_cores: float, mem_gib: float) -> dict:
+    recs = load(path)
+    model = recs[0]["model"]
+    ok = [r for r in recs if r["error"] is None]
+    n = len(recs)
+    prompt = sum(r["prompt_tokens"] or 0 for r in ok)
+    completion = sum(r["completion_tokens"] or 0 for r in ok)
+    seconds = wall_seconds(recs)
+    row = dict(file=path.name, model=model, n=n, errors=n - len(ok),
+               accuracy=sum(r["correct"] for r in recs) / n,
+               prompt_per_doc=prompt / max(len(ok), 1), completion_per_doc=completion / max(len(ok), 1),
+               seconds=seconds, docs_per_s=n / seconds)
+    if model in OPENAI_PRICES:
+        p = OPENAI_PRICES[model]
+        # Cached tokens are not recorded, so this is the list-price upper bound.
+        cost = (prompt * p["input"] + completion * p["output"]) / 1e6
+        row["cost_per_1k"] = cost / n * 1000
+        row["basis"] = "tokens x list price"
+    else:
+        per_s = MODAL_L4_PER_S + cpu_cores * MODAL_CPU_CORE_PER_S + mem_gib * MODAL_MEM_GIB_PER_S
+        row["cost_per_1k"] = per_s * seconds / n * 1000
+        row["per_hour"] = per_s * 3600
+        row["basis"] = f"L4 + {cpu_cores:g} cores + {mem_gib:g} GiB at full load"
+    return row
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("files", nargs="+", type=Path, help="prediction .jsonl files")
+    ap.add_argument("--cpu-cores", type=float, default=2.0,
+                    help="physical cores billed for the vLLM container (check Modal's usage page)")
+    ap.add_argument("--mem-gib", type=float, default=16.0,
+                    help="memory billed for the vLLM container in GiB (check Modal's usage page)")
+    args = ap.parse_args()
+
+    rows = [analyse(f, args.cpu_cores, args.mem_gib) for f in args.files]
+    api = [r for r in rows if r["model"] in OPENAI_PRICES]
+    ref = min(api, key=lambda r: r["cost_per_1k"]) if api else None
+
+    print("| File | Model | n | Accuracy | Prompt tok/doc | Output tok/doc | Docs/s | "
+          "USD per 1k docs | Basis | Break-even utilization vs API |")
+    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for r in rows:
+        breakeven = "-"
+        if ref and r["model"] not in OPENAI_PRICES:
+            # Self-hosting is cheaper while average utilization stays above this share.
+            breakeven = f"{r['cost_per_1k'] / ref['cost_per_1k']:.1%}"
+        print(f"| {r['file']} | {r['model']} | {r['n']} | {r['accuracy']:.1%} | "
+              f"{r['prompt_per_doc']:.0f} | {r['completion_per_doc']:.1f} | {r['docs_per_s']:.2f} | "
+              f"{r['cost_per_1k']:.4f} | {r['basis']} | {breakeven} |")
+    for r in rows:
+        if "per_hour" in r:
+            print(f"\n{r['file']}: container costs ${r['per_hour']:.2f}/hour while up; "
+                  f"at full load it processes {r['docs_per_s'] * 3600:,.0f} docs/hour.")
+
+
+if __name__ == "__main__":
+    main()

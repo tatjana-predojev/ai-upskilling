@@ -94,3 +94,22 @@ Load for analysis: `pandas.read_json("predictions/qwen_....jsonl", lines=True)`.
 Both models get the same `response_format` JSON schema, `{"label": <enum of the labels>}`, with
 `strict: true`. OpenAI enforces it natively and vLLM through its structured-output backend, so
 `pred` is always one of the labels (unless the request failed, see `error`).
+
+## Cost analysis
+
+```bash
+uv run serving/cost_analysis.py predictions/qwen_<stamp>.jsonl predictions/openai_<stamp>.jsonl
+```
+
+Prints USD per 1,000 documents for each file:
+
+- **OpenAI:** recorded prompt and completion tokens times the gpt-4.1-mini list price. Cached-input
+  discounts are not counted, so this is an upper bound.
+- **Qwen:** the run's wall time times the Modal container price (L4 + CPU + memory). That is the cost
+  at full load. `--cpu-cores` and `--mem-gib` (defaults 2 and 16) should match what Modal's usage page
+  shows for the `doc-router-vllm` app.
+- **Break-even utilization:** how busy the container must be on average before self-hosting stops
+  being cheaper than the API. Idle time while the container is up (scaledown window,
+  `min_containers=1`) is billed too.
+
+Prices are constants at the top of the script, with their source and the date they were checked.
