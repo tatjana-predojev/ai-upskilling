@@ -2,8 +2,10 @@
 
 Portfolio project for AI application engineer roles: serve, evaluate and fine-tune LLMs on one task,
 **financial document routing**. That means classifying a document by type so it reaches the right
-back-office queue. The comparison that matters is classical ML vs. a fine-tuned encoder vs.
-self-hosted LLMs vs. an API LLM, on quality, calibration, latency and cost. The README is the public
+back-office queue. Three model families compete on quality, calibration, latency and cost: a
+self-hosted LLM (`qwen`), a fine-tuned BERT-like encoder (`encoder`) and an API LLM (`openai`).
+Every new experiment, table and figure includes all three. TF-IDF + LightGBM is the classical
+reference baseline, not a main competitor. The README is the public
 summary of results, so keep it accurate.
 
 ## Fixed choices (do not change without asking)
@@ -15,6 +17,8 @@ summary of results, so keep it accurate.
   same 1,000 documents. Prediction `id` = position in this sample.
 - Self-hosted LLM: `Qwen/Qwen3-4B-Instruct-2507`, vLLM on a Modal L4 with `--quantization fp8`,
   served as `qwen`.
+- Fine-tuned encoder: `FacebookAI/xlm-roberta-base` (multilingual), fine-tuned on the `train`
+  split on a Modal L4, served as `encoder`. Batch inference on Modal, cost measured in L4 seconds.
 - API LLM: OpenAI `gpt-4.1-mini`. This is the only paid API, so don't add other providers.
 - Output is constrained to the label list with a strict JSON schema `{"label": <enum>}` (see
   `serving/client_classifier.py`).
@@ -23,6 +27,7 @@ summary of results, so keep it accurate.
 
 - `serving/serve_vllm.py`: Modal app `doc-router-vllm` (vLLM OpenAI-compatible server, proxy auth on).
 - `serving/client_classifier.py`: async client for `qwen` and `openai`. Writes `predictions/*.jsonl`.
+  The `encoder` writes predictions in the same format (from `training/`, see `docs/phase2.md` Step 4).
 - `serving/cost_analysis.py`: USD per 1,000 docs from prediction files. Prices are constants with a date.
 - `baseline/tfidf_lightgbm.ipynb`: exploration plus the TF-IDF + LightGBM and logistic regression baseline.
 - `predictions/`: git-ignored model outputs. `results/`: committed summaries and figures.
