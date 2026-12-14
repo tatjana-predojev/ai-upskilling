@@ -35,6 +35,7 @@ class Server:
             "--max-model-len", "8192",
             "--gpu-memory-utilization", "0.90",
             "--enable-prefix-caching",
+            "--quantization", "fp8",
         ])
 
     @modal.exit()

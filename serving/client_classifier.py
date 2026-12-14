@@ -12,10 +12,9 @@ from datasets import load_dataset
 from dotenv import load_dotenv
 
 load_dotenv()
-
-VLLM_URL = "https://tatjana-predojev--doc-router-vllm-server-dev.us-east.modal.direct/v1"
+VLLM_URL = "https://tatjana-predojev--doc-router-vllm-server.us-east.modal.direct"
 MODELS = {
-    "qwen": dict(model="hosted_vllm/qwen", api_base=VLLM_URL,
+    "qwen": dict(model="hosted_vllm/qwen", api_base=f"{VLLM_URL}/v1",
                  api_key=os.getenv("MODAL_PROXY_TOKEN")),  # sent as "Authorization: Bearer <key>"
     "openai": dict(model="openai/gpt-4.1-mini"),
 }
@@ -26,7 +25,7 @@ def wait_until_healthy(timeout_s: float = 30 * 60, interval_s: float = 5) -> flo
 
     Covers the container cold start so it never lands in the load-test numbers.
     """
-    url = VLLM_URL.removesuffix("/v1") + "/health"
+    url = f"{VLLM_URL}/health"
     headers = {"Authorization": f"Bearer {MODELS['qwen']['api_key']}"}
     t0 = time.perf_counter()
     while True:
