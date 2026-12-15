@@ -34,6 +34,9 @@ summary of results, so keep it accurate.
 - `serving/cost_analysis.py`: USD per 1,000 docs from prediction files. Prices are constants with a date.
 - `baseline/tfidf_lightgbm.ipynb`: exploration plus the TF-IDF + LightGBM and logistic regression baseline.
 - `predictions/`: git-ignored model outputs. `results/`: committed summaries and figures.
+- `training/`: encoder fine-tuning (`encoder_modal.py`, run once, writes `results/encoder_training.json`),
+  warm batch-inference app `encoder_serve.py` (`modal deploy`, app `doc-router-encoder`), shared
+  `modal_env.py` and pure helpers `common.py`.
 - Phase 2 (evaluation harness) specs: `docs/phase2.md`. New code goes in `eval/`, `training/`,
   `data/`, `tests/`.
 

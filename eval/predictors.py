@@ -10,6 +10,7 @@ from typing import Protocol
 
 import joblib
 import litellm
+import modal
 
 from eval.classical import MODEL_DIR
 from serving.client_classifier import MODELS, messages, response_format, wait_until_healthy
@@ -24,6 +25,8 @@ class Prediction:
     completion_tokens: int | None = None
     started_at: float | None = None  # epoch seconds; cost_analysis.py derives wall time from it
     error: str | None = None
+    gpu_s: float | None = None  # encoder only: this document's share of the batched L4 time
+    confidence_calibrated: float | None = None  # encoder only: temperature-scaled on validation data
 
 
 class Predictor(Protocol):
@@ -127,3 +130,38 @@ class LLMPredictor:
         except Exception as e:
             return Prediction(None, None, time.perf_counter() - t0, started_at=started_at,
                               error=f"{type(e).__name__}: {e}")
+
+
+class EncoderPredictor:
+    """The fine-tuned encoder on the warm Modal container (`uv run modal deploy training/encoder_serve.py`).
+
+    Two timed passes over the same documents, after an untimed warmup:
+    - batches of 32: label, confidence and `gpu_s`, the L4 seconds that cost is computed from;
+    - one document per call, sequentially: `latency_s`, measured from here, so it includes the network
+      like the LLMs' latency does (they run 32 requests at once, this runs one).
+    """
+
+    name = "encoder"
+
+    def __init__(self, run: str = "encoder", batch_size: int = 32) -> None:
+        self.run, self.batch_size = run, batch_size
+        try:
+            self.remote = modal.Cls.from_name("doc-router-encoder", "Encoder")()
+            self.remote.predict.remote(["warmup"], 1, run)
+        except modal.exception.NotFoundError as e:
+            raise SystemExit("the encoder app is not deployed: run "
+                             "`uv run modal deploy training/encoder_serve.py`") from e
+
+    def predict(self, texts: list[str]) -> list[Prediction]:
+        if not texts:
+            return []
+        batched = self.remote.predict.remote(texts, self.batch_size, self.run)
+        out = []
+        for text, b in zip(texts, batched, strict=True):
+            started_at = time.time()
+            t0 = time.perf_counter()
+            self.remote.predict.remote([text], 1, self.run)
+            out.append(Prediction(b["label"], b["confidence"], time.perf_counter() - t0,
+                                  started_at=started_at, gpu_s=b["seconds"] / b["batch_len"],
+                                  confidence_calibrated=b["confidence_calibrated"]))
+        return out

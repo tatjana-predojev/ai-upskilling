@@ -15,6 +15,21 @@
 | Email | Customer support conversational log | 2 |
 | Financial Data Feed | Financial Statement | 2 |
 
+## xlm-roberta-base (fine-tuned)
+
+| True | Predicted | Docs |
+| --- | --- | --- |
+| BAI Format | Bank Statement | 1 |
+| Bank Statement | Credit Card Statement | 1 |
+| Bank Statement | Payment Confirmation | 1 |
+| Compliance Certificate | Regulatory Filing | 1 |
+| Customer Agreement | Employment Contract | 1 |
+| Employment Contract | Customer Agreement | 1 |
+| Health Insurance Claim Form | FpML | 1 |
+| MT940 | SWIFT Message | 1 |
+| Real Estate Loan Agreement | Mortgage Contract | 1 |
+| Regulatory Filing | Compliance Certificate | 1 |
+
 ## gpt-4.1-mini (zero-shot)
 
 | True | Predicted | Docs |

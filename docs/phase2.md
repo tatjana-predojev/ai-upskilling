@@ -66,6 +66,8 @@ Score the encoder on both evaluation sets:
 Extend `serving/cost_analysis.py` so it reports `encoder` cost per 1,000 docs from L4 seconds, plus
 the one-off training cost.
 
+Modal budget for this step: up to US$10 in total (a single training run still has to cost under US$3).
+
 Done when: the encoder is on the leaderboard and in the 1,000-doc comparison table next to `qwen` and
 `openai` (accuracy, macro-F1, ECE, p50 and p95 latency, docs/s, cost per 1,000 docs), and a training
 run costs under US$3.
