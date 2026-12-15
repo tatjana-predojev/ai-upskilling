@@ -1,0 +1,83 @@
+{
+ "run": "encoder",
+ "smoke": false,
+ "date": "2026-12-15",
+ "hparams": {
+  "learning_rate": 2e-05,
+  "warmup_ratio": 0.1,
+  "weight_decay": 0.01,
+  "batch_size": 32,
+  "max_epochs": 3,
+  "early_stopping_patience": 1,
+  "max_length": 512,
+  "seed": 0
+ },
+ "base_model": "FacebookAI/xlm-roberta-base",
+ "train_docs": 45311,
+ "val_docs": 5035,
+ "dropped_golden_near_duplicates": 0,
+ "train_near_duplicates_of_llm_sample": 0,
+ "token_lengths": {
+  "p50": 348,
+  "p95": 503,
+  "max": 777,
+  "share_truncated": 0.031
+ },
+ "epochs_run": 3.0,
+ "steps": 4248,
+ "best_checkpoint": "/models/encoder/checkpoint-4248",
+ "eval_history": [
+  {
+   "eval_loss": 0.19984450936317444,
+   "eval_accuracy": 0.9580933465739822,
+   "eval_macro_f1": 0.9465757939263812,
+   "eval_runtime": 14.919,
+   "eval_samples_per_second": 337.488,
+   "eval_steps_per_second": 5.295,
+   "epoch": 1.0,
+   "step": 1416
+  },
+  {
+   "eval_loss": 0.09104297310113907,
+   "eval_accuracy": 0.9771598808341608,
+   "eval_macro_f1": 0.9723472548648235,
+   "eval_runtime": 14.7975,
+   "eval_samples_per_second": 340.26,
+   "eval_steps_per_second": 5.339,
+   "epoch": 2.0,
+   "step": 2832
+  },
+  {
+   "eval_loss": 0.07180967181921005,
+   "eval_accuracy": 0.9837140019860973,
+   "eval_macro_f1": 0.9797421789026001,
+   "eval_runtime": 14.7453,
+   "eval_samples_per_second": 341.465,
+   "eval_steps_per_second": 5.358,
+   "epoch": 3.0,
+   "step": 4248
+  }
+ ],
+ "train_loss": 0.565780226962041,
+ "validation": {
+  "accuracy": 0.9837140019860973,
+  "macro_f1": 0.9797421789026001,
+  "ece": 0.0024369820187089765,
+  "ece_temperature_scaled": 0.004360682481700362,
+  "nll": 0.07181381258084915,
+  "nll_temperature_scaled": 0.07145866093453283
+ },
+ "temperature": 0.9603273961677097,
+ "reload_check": {
+  "agreement": 1.0,
+  "max_logit_diff": 0.0
+ },
+ "train_seconds": 1653.191782951355,
+ "train_samples_per_second": 82.353,
+ "function_seconds": 1843.6679031848907,
+ "gpu": "L4",
+ "cpu_cores": 4,
+ "golden_sha256": "9530d1fc45ca2451b2c5ebee9911746aafbad44b3a1f362b5d8190b4e564951b",
+ "usd": 0.47640378618297574,
+ "usd_basis": "1844 s of L4 + 4 cores (whole function, including data preparation and evaluation)"
+}
