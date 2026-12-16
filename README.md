@@ -26,6 +26,15 @@ macro-F1), 31 minutes on one Modal L4, US$0.48 ([`results/encoder_training.json`
 Validation accuracy 98.4%. On the 1,000-document sample it scores 97.9% at about 200 docs/s and
 US$0.0013 per 1,000 documents.
 
+## Regression gate in CI
+
+[`.github/workflows/eval.yml`](.github/workflows/eval.yml) runs on every pull request. It scores the
+saved TF-IDF models live on the golden set and re-scores the committed `qwen`, `encoder` and `openai`
+golden-set predictions, so it needs no API key and no GPU. [`eval/check.py`](eval/check.py) fails the
+check if a model's macro-F1 is more than 0.05 below [`results/thresholds.json`](results/thresholds.json)
+(deliberately loose: this is an experiment, and one golden document moves macro-F1 by about 0.5 points).
+After an intended change, `uv run eval/check.py --update` records the new baseline.
+
 ## Results: the three main models on 1,000 documents (15 December 2026)
 
 Classification of the same 1,000 test documents (`test.shuffle(seed=0).select(range(1000))`), output

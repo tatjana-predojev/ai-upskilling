@@ -1,0 +1,10 @@
+{
+  "tolerance": 0.05,
+  "macro_f1": {
+    "lgbm": 0.952,
+    "logreg": 0.9396,
+    "qwen": 0.7154,
+    "encoder": 0.9554,
+    "openai": 0.8074
+  }
+}

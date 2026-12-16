@@ -1,7 +1,8 @@
 .env
 .idea/
-predictions/
-models/
+predictions/*
+!predictions/*_golden_v1.jsonl
 __pycache__/
 .venv/
 .ruff_cache/
+*/.ipynb_checkpoints/

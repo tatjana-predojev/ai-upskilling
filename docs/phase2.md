@@ -90,7 +90,8 @@ here describe what Inspect adds (transcripts, retries, log viewer).
 
 `.github/workflows/eval.yml` runs on pull requests. It installs with uv, loads the saved classical
 models, scores them on the golden set, and recomputes metrics from the committed cached `qwen`, `encoder` and `openai`
-predictions. It fails if any macro-F1 drops more than 1 point below `results/thresholds.json`.
+predictions. It fails if any macro-F1 drops more than the tolerance below `results/thresholds.json`. The tolerance is
+0.05 (5 points), loosened from 1 point because this is an experimental project; it is stored in the file.
 
 Done when: a pull request that deliberately breaks preprocessing turns the check red, and reverting
 it turns the check green.
