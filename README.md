@@ -1,92 +1,126 @@
 # ai-upskilling
 
-Serving, evaluating and fine-tuning LLMs on a financial document routing task: classify documents
-from [`gretelai/synthetic_pii_finance_multilingual`](https://huggingface.co/datasets/gretelai/synthetic_pii_finance_multilingual)
-by `document_type`. Setup and scripts are in [`serving/`](serving/README.md).
+Serving, evaluating and fine-tuning LLMs on one task, **financial document routing**: classify a
+document into one of 60 types so it reaches the right back-office queue. Data:
+[`gretelai/synthetic_pii_finance_multilingual`](https://huggingface.co/datasets/gretelai/synthetic_pii_finance_multilingual)
+(synthetic, seven languages, Apache 2.0).
 
-## Leaderboard (golden set)
+Three model families compete on quality, calibration, latency and cost:
 
-[`results/leaderboard.md`](results/leaderboard.md) scores every model on the same 300 documents, with
-about equal numbers per class: quality, calibration, latency and cost. It includes the fine-tuned
-encoder (`FacebookAI/xlm-roberta-base`, trained on the `train` split by
-[`training/encoder_modal.py`](training/encoder_modal.py)): 96.0% accuracy and 0.955 macro-F1 on the
-golden set, level with TF-IDF + LightGBM and far above zero-shot Qwen and gpt-4.1-mini.
+| Name      | Model                                                  | How it runs                            |
+|-----------|--------------------------------------------------------|----------------------------------------|
+| `qwen`    | `Qwen/Qwen3-4B-Instruct-2507`, zero-shot               | self-hosted, vLLM (FP8) on a Modal L4  |
+| `encoder` | `FacebookAI/xlm-roberta-base`, fine-tuned on `train`   | batch inference on a Modal L4          |
+| `openai`  | `gpt-4.1-mini`, zero-shot                              | OpenAI API                             |
 
-**Conclusion.** The fine-tuned encoder wins on quality (96.0% accuracy, 0.955 macro-F1 on the golden set,
-against 83.3% for gpt-4.1-mini and 72.7% for Qwen), and it also wins on cost (about US$0.001 per 1,000
-documents, 10 times below Qwen and 260 times below gpt-4.1-mini, after a US$0.48 training run); its
-only equal on the golden set is the TF-IDF + LightGBM reference. Its confidence is the one to trust for
-routing to a human: ECE 0.022 and 99.3% accuracy on the 90% most confident documents, while gpt-4.1-mini
-is overconfident (ECE 0.144, 88.1% at 90% coverage) and Qwen is badly so (ECE 0.235, 75.2%), so their
-confidences cannot separate the documents that need a human from those that don't. All of this is on
-synthetic, unreviewed labels (see [`data/README.md`](data/README.md)).
+TF-IDF + LightGBM and logistic regression are classical reference baselines.
 
-Encoder training: 3 epochs on 45,311 documents (5,035 held out for validation, selection by
-macro-F1), 31 minutes on one Modal L4, US$0.48 ([`results/encoder_training.json`](results/encoder_training.json)).
-Validation accuracy 98.4%. On the 1,000-document sample it scores 97.9% at about 200 docs/s and
-US$0.0013 per 1,000 documents.
+## Conclusion
 
-## The same evaluation in Inspect AI
+The fine-tuned encoder wins on quality and, among the three main models, on cost: 96.0% accuracy on
+the golden set against 83.3% for gpt-4.1-mini and 72.7% for Qwen, at about US$0.001 per 1,000
+documents after a US$0.48 training run. Its confidence is also the most useful for routing uncertain
+documents to a human (ECE 0.022, 99.3% accuracy on the 90% it is most sure of), while gpt-4.1-mini
+(ECE 0.144, 88.1%) and Qwen (ECE 0.235, 75.2%) are overconfident and separate right from wrong much
+less well. The catch: TF-IDF + LightGBM matches the encoder on the golden set at a fraction of the
+cost, so on this synthetic data a neural model is not needed to reach that quality.
 
-[`eval/inspect_task.py`](eval/inspect_task.py) runs the golden set through [Inspect AI](https://inspect.aisi.org.uk/)
-with the same prompt, JSON schema and decoding. Its accuracy matches `eval/report.py` within 0.4 points
-for both LLMs (Qwen 72.3% against 72.7%, gpt-4.1-mini 83.7% against 83.3%); see
-[`docs/phase2.md`](docs/phase2.md) for what Inspect adds. The encoder stays outside Inspect because it
-isn't a generative model.
+## Results
 
-## Regression gate in CI
+### Golden set (300 documents, about equal numbers per class)
 
-[`.github/workflows/eval.yml`](.github/workflows/eval.yml) runs on every pull request. It scores the
-saved TF-IDF models live on the golden set and re-scores the committed `qwen`, `encoder` and `openai`
-golden-set predictions, so it needs no API key and no GPU. [`eval/check.py`](eval/check.py) fails the
-check if a model's macro-F1 is more than 0.05 below [`results/thresholds.json`](results/thresholds.json)
-(deliberately loose: this is an experiment, and one golden document moves macro-F1 by about 0.5 points).
-After an intended change, `uv run eval/check.py --update` records the new baseline.
+| Model                        | Accuracy | Macro-F1 | ECE   | Accuracy at 90% coverage | USD per 1k docs |
+|------------------------------|----------|----------|-------|--------------------------|-----------------|
+| Qwen3-4B (zero-shot)         | 72.7%    | 0.715    | 0.235 | 75.2%                    | 0.0138          |
+| xlm-roberta-base (fine-tuned)| 96.0%    | 0.955    | 0.022 | 99.3%                    | 0.0013          |
+| gpt-4.1-mini (zero-shot)     | 83.3%    | 0.807    | 0.144 | 88.1%                    | 0.3435          |
+| TF-IDF + LightGBM            | 96.0%    | 0.952    | 0.025 | 99.3%                    | <0.0001 (est.)  |
+| TF-IDF + logistic regression | 94.7%    | 0.940    | 0.314 | 97.4%                    | <0.0001 (est.)  |
 
-## Results: the three main models on 1,000 documents (15 December 2026)
+ECE (expected calibration error) is the gap between a model's confidence and how often it is right;
+0 is best. Latency, per-class F1, confused pairs and plots: [`results/leaderboard.md`](results/leaderboard.md).
 
-Classification of the same 1,000 test documents (`test.shuffle(seed=0).select(range(1000))`), output
-constrained to the label list. The LLMs are zero-shot at concurrency 32; the encoder is fine-tuned.
-Full table with macro-F1, ECE and latency: [`results/comparison_llm1000.md`](results/comparison_llm1000.md).
+![Accuracy versus coverage](results/figures/coverage.png)
 
-|                          | Qwen3-4B on Modal (FP8)                                    | xlm-roberta-base, fine-tuned (Modal L4)                 | gpt-4.1-mini (OpenAI)                                  |
-|--------------------------|------------------------------------------------------------|---------------------------------------------------------|--------------------------------------------------------|
-| Accuracy                 | 76.1%                                                      | 97.9%                                                   | 87.8%                                                  |
-| Macro-F1                 | 0.727                                                      | 0.972                                                   | 0.835                                                  |
-| ECE                      | 0.200                                                      | 0.006                                                   | 0.102                                                  |
-| Throughput               | 15.7 docs/s (about 56,600 docs/hour)                       | 199.7 docs/s (batches of 32)                            | 45.9 docs/s                                            |
-| **Cost per 1,000 docs**  | **US$0.0139**                                              | **US$0.0013**                                           | **US$0.3425**                                          |
-| Cost basis               | Wall time × container price (L4 + 1 CPU core, US$0.79/hour) at full load | Batched L4 seconds × container price (L4 + 4 cores) | Tokens × list price (US$0.40 input / US$1.60 output per 1M), no cache discount |
-| One-off cost             | -                                                          | US$0.48 training (31 min, L4)                           | -                                                      |
-| Break-even utilization   | Cheaper than the API while the container is more than 4.1% busy | Cheaper than the API above 0.4% busy               | -                                                      |
+### 1,000 test documents (throughput and cost)
 
-- Fine-tuning closes the accuracy gap and then some: the encoder is 22 points above Qwen and 10 above
-  gpt-4.1-mini, and about 10 times cheaper than Qwen per document, for a US$0.48 training run.
-- The models tokenize differently, so the same documents give 648 (Qwen) versus 830 (OpenAI) prompt tokens.
-- Break-even utilization is the share of time a container must be busy to beat the API. For Qwen, 4.1% is
-  about 2.5 minutes of real work per hour the container is up. Idle time is the main cost risk of
-  self-hosting, which is why the scaledown window and `min_containers` matter.
-- The encoder's p50 latency (about 300 ms) is one document per call from the laptop, network included;
-  the LLMs ran with 32 requests in flight.
-- Numbers come from [`serving/cost_analysis.py`](serving/cost_analysis.py), with prices checked on 14 December 2026.
+The same documents for all three (`test.shuffle(seed=0).select(range(1000))`), 15 December 2026.
 
-## Classical baseline: TF-IDF + LightGBM (14 December 2026)
+|                        | Qwen3-4B on Modal        | xlm-roberta-base on Modal | gpt-4.1-mini            |
+|------------------------|--------------------------|---------------------------|-------------------------|
+| Accuracy               | 76.1%                    | 97.9%                     | 87.8%                   |
+| Macro-F1               | 0.727                    | 0.972                     | 0.835                   |
+| ECE                    | 0.200                    | 0.006                     | 0.102                   |
+| p50 / p95 latency      | 2,006 / 2,242 ms         | 299 / 419 ms              | 640 / 947 ms            |
+| Throughput             | 15.7 docs/s              | 199.7 docs/s              | 45.9 docs/s             |
+| **Cost per 1,000 docs**| **US$0.0139**            | **US$0.0013**             | **US$0.3425**           |
+| Cost basis             | wall time × L4 + 1 core  | batched L4 seconds + 4 cores | tokens × list price  |
+| Break-even utilization | 4.1%                     | 0.4%                      | -                       |
 
-Same 1,000 test documents as above. Notebook: [`baseline/tfidf_lightgbm.ipynb`](baseline/tfidf_lightgbm.ipynb).
+- **Latency is not like for like.** The LLMs had 32 requests in flight; the encoder took one document
+  per call. All three include the network round trip from a laptop.
+- **Self-hosted costs assume a busy container.** Break-even utilization is the share of time it must be
+  working to beat the API: for Qwen, about 2.5 minutes per hour. Idle time is billed too.
+- Prices were checked on 14 December 2026 and are in [`serving/cost_analysis.py`](serving/cost_analysis.py).
 
-| Model                                      | Accuracy | Macro-F1 | Throughput                        |
-|--------------------------------------------|----------|----------|-----------------------------------|
-| TF-IDF + LightGBM (trained on 5,000 docs)  | 85.9%    | 0.800    | about 7,600 docs/s, laptop CPU    |
-| TF-IDF + logistic regression (full test)   | 81.3%    | 0.745    | -                                 |
-| Qwen3-4B zero-shot (vLLM, L4, FP8)         | 76.1%    | 0.727    | 15.7 docs/s                       |
-| gpt-4.1-mini zero-shot (OpenAI)            | 87.8%    | 0.835    | 45.9 docs/s                       |
-| xlm-roberta-base, fine-tuned on 45,311 docs | 97.9%   | 0.972    | 199.7 docs/s, Modal L4            |
+### Classical baselines
 
-- A classical model trained on a tenth of the data is 10 points above zero-shot Qwen and 1.6 points
-  below gpt-4.1-mini, at practically no cost. This was the bar the zero-shot LLMs had to beat.
-- Macro-F1 is well below accuracy, so some rare classes are weak. See the per-class table and the
-  confused pairs in the notebook.
-- On the full test split, LightGBM trained on 5,000 docs scores 85.5% accuracy and 0.808 macro-F1.
-- Trained on all 50,346 docs ([`eval/classical.py`](eval/classical.py), LightGBM learning rate 0.05),
-  full-test accuracy and macro-F1 are 96.7% and 0.957 for LightGBM, and 95.9% and 0.948 for logistic
-  regression.
+Trained on all 50,346 training documents ([`eval/classical.py`](eval/classical.py)), LightGBM scores
+96.7% accuracy and 0.957 macro-F1 on the full test split, logistic regression 95.9% and 0.948. Even
+trained on only 5,000 documents, LightGBM reaches 85.9% on the 1,000-document sample, about 10 points
+above zero-shot Qwen and 2 below gpt-4.1-mini
+([`baseline/tfidf_lightgbm.ipynb`](baseline/tfidf_lightgbm.ipynb)).
+
+## Limitations
+
+- Labels are the dataset's own `document_type`, synthetic and not manually reviewed.
+- The golden set has 4 to 7 documents per class, so per-class scores and macro-F1 are coarse.
+- The LLMs are zero-shot (label names only, no examples or descriptions), while the other models learned
+  from the training split. This compares ways of solving the task, not equal-effort models.
+- LLM confidence comes from the label tokens' log-probabilities; the two servers may not compute them
+  the same way.
+
+## How it is evaluated
+
+- **Frozen golden set:** 300 test documents, checked for near-duplicates of the training data and
+  identified by hash ([`data/README.md`](data/README.md)).
+- **Encoder training:** 45,311 documents, 5,035 held out for validation, 3 epochs, 31 minutes on one
+  L4 ([`training/encoder_modal.py`](training/encoder_modal.py),
+  [`results/encoder_training.json`](results/encoder_training.json)). Validation accuracy 98.4%.
+- **Regression gate in CI:** every pull request re-scores the models without API keys or a GPU
+  ([`.github/workflows/eval.yml`](.github/workflows/eval.yml), [`eval/check.py`](eval/check.py)). It
+  fails if a macro-F1 falls more than 0.05 below [`results/thresholds.json`](results/thresholds.json).
+- **Cross-check in Inspect AI:** [`eval/inspect_task.py`](eval/inspect_task.py) reproduces both LLMs'
+  accuracy within 0.4 points; see [`docs/phase2.md`](docs/phase2.md) for what Inspect adds.
+
+## Run it
+
+Python 3.12 and [uv](https://docs.astral.sh/uv/). These need no keys or GPU:
+
+```bash
+uv sync
+uv run pytest
+uv run eval/check.py    # the CI regression gate
+uv run eval/report.py   # rebuild the golden-set leaderboard and figures from committed predictions
+```
+
+Running the models needs a `.env` with `HF_TOKEN`, `OPENAI_API_KEY` and `MODAL_PROXY_TOKEN`, and costs
+money. Serving and the LLM client are described in [`serving/README.md`](serving/README.md).
+
+```bash
+uv run modal deploy serving/serve_vllm.py        # Qwen server (GPU billed while up)
+uv run modal run --detach training/encoder_modal.py::main   # train the encoder
+uv run modal deploy training/encoder_serve.py    # encoder inference (one warm L4)
+uv run eval/predict.py --model encoder --n 20    # or qwen, openai, lgbm, logreg
+uv run modal app stop doc-router-vllm            # stop what you deployed
+uv run modal app stop doc-router-encoder
+```
+
+| Folder      | Contents                                                        |
+|-------------|-----------------------------------------------------------------|
+| `serving/`  | vLLM app, LLM client, cost analysis                             |
+| `training/` | encoder fine-tuning and serving                                 |
+| `eval/`     | golden set, predictors, metrics, leaderboard, CI check, Inspect |
+| `data/`     | the frozen golden set                                           |
+| `results/`  | committed summaries and figures                                 |
+| `baseline/` | exploration notebook                                            |
