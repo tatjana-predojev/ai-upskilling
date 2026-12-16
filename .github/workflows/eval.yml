@@ -1,0 +1,27 @@
+name: eval
+
+# Runs on every pull request. Nothing here calls a paid API or a GPU: the classical models are scored
+# live from models/, the other three models are re-scored from their committed golden-set predictions.
+on:
+  pull_request:
+
+permissions:
+  contents: read  # the job only reads the repository
+
+concurrency:  # a new push to the same pull request cancels the older run
+  group: eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Actions are pinned to a commit, not a moving tag, so a hijacked tag can't change what runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: true  # keeps uv's download cache between runs
+      - run: uv sync --locked  # fails if uv.lock is out of date; Python 3.12 comes from .python-version
+      - run: uv run pytest
+      - run: uv run eval/check.py  # exit code 1 fails the check; the table is also on the run's summary page

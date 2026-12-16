@@ -33,7 +33,12 @@ summary of results, so keep it accurate.
   The `encoder` writes predictions in the same format (from `training/`, see `docs/phase2.md` Step 4).
 - `serving/cost_analysis.py`: USD per 1,000 docs from prediction files. Prices are constants with a date.
 - `baseline/tfidf_lightgbm.ipynb`: exploration plus the TF-IDF + LightGBM and logistic regression baseline.
-- `predictions/`: git-ignored model outputs. `results/`: committed summaries and figures.
+- `predictions/`: model outputs, git-ignored except the golden-set files `predictions/*_golden_v1.jsonl`
+  (CI re-scores them). `models/`: the saved classical models, committed for CI (28 MB; retraining
+  with `eval/classical.py` changes them). `results/`: committed summaries, figures and
+  `thresholds.json`.
+- `eval/check.py` + `.github/workflows/eval.yml`: regression gate. Macro-F1 may fall `tolerance`
+  (0.05) below `results/thresholds.json`; after an intended change run `uv run eval/check.py --update`.
 - `training/`: encoder fine-tuning (`encoder_modal.py`, run once, writes `results/encoder_training.json`),
   warm batch-inference app `encoder_serve.py` (`modal deploy`, app `doc-router-encoder`), shared
   `modal_env.py` and pure helpers `common.py`.
@@ -49,6 +54,7 @@ uv run eval/golden.py                         # rebuild the golden set (same has
 uv run eval/classical.py                      # train TF-IDF + logreg / LightGBM into models/ (~40 min)
 uv run eval/predict.py --model lgbm --n 20    # or logreg, qwen, openai; cached in predictions/
 uv run eval/report.py                         # results/leaderboard.md and results/figures/
+uv run eval/check.py                          # the CI regression gate; --update to re-baseline
 uv run modal deploy serving/serve_vllm.py     # start the Qwen server (GPU billed while up)
 uv run modal app logs doc-router-vllm         # wait for "Application startup complete"
 uv run modal app stop doc-router-vllm         # always stop at the end of a session
