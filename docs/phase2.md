@@ -86,6 +86,22 @@ The encoder isn't a generative model, so it stays outside Inspect; its results c
 Done when: Inspect's accuracy matches `eval/report.py` within 1 point for both LLMs, and a few lines
 here describe what Inspect adds (transcripts, retries, log viewer).
 
+Result (16 December 2026, `uv run --group inspect eval/inspect_compare.py`): Qwen 72.3% in Inspect against
+72.7% in `eval/report.py`, gpt-4.1-mini 83.7% against 83.3%. 98.3% and 96.3% of documents got the same
+label; I did not investigate the rest (candidates: request differences between the two harnesses, and
+temperature 0 not being fully deterministic on the servers).
+
+What Inspect adds:
+- Logs: every run writes one `.eval` file in `logs/` with each sample's messages, the model's answer,
+  its score, token usage and the full run configuration. `inspect view` browses them in a web page, so
+  a wrong answer can be read in context instead of searched for in a JSONL file.
+- Structure: the dataset, the prompt steps (`system_message`, `generate`) and the scorer are separate
+  pieces. Switching model is one flag, and the same task ran against OpenAI and the Modal endpoint.
+- Run control: concurrency (`max_connections`), retries of failed calls (`--max-retries`, not exercised
+  here) and a token total per model come built in.
+- What it does not give us: confidences, latency percentiles or cost per document, so the leaderboard
+  stays on `eval/report.py`. Inspect is a cross-check of accuracy, not a replacement.
+
 ## Step 6: Regression gate in CI
 
 `.github/workflows/eval.yml` runs on pull requests. It installs with uv, loads the saved classical
