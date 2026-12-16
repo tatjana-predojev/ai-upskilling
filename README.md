@@ -26,6 +26,14 @@ macro-F1), 31 minutes on one Modal L4, US$0.48 ([`results/encoder_training.json`
 Validation accuracy 98.4%. On the 1,000-document sample it scores 97.9% at about 200 docs/s and
 US$0.0013 per 1,000 documents.
 
+## The same evaluation in Inspect AI
+
+[`eval/inspect_task.py`](eval/inspect_task.py) runs the golden set through [Inspect AI](https://inspect.aisi.org.uk/)
+with the same prompt, JSON schema and decoding. Its accuracy matches `eval/report.py` within 0.4 points
+for both LLMs (Qwen 72.3% against 72.7%, gpt-4.1-mini 83.7% against 83.3%); see
+[`docs/phase2.md`](docs/phase2.md) for what Inspect adds. The encoder stays outside Inspect because it
+isn't a generative model.
+
 ## Regression gate in CI
 
 [`.github/workflows/eval.yml`](.github/workflows/eval.yml) runs on every pull request. It scores the

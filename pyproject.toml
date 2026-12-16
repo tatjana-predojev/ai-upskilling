@@ -34,6 +34,9 @@ analysis = [
 dev = [
     "pytest>=9.2.0",
 ]
+inspect = [
+    "inspect-ai>=0.3.297",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
