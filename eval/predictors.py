@@ -55,7 +55,7 @@ class ClassicalPredictor:
     def _one(self, text: str) -> Prediction:
         started_at = time.time()
         t0 = time.perf_counter()
-        probs = self.model.predict_proba(self.vectorizer.transform([text]))[0]
+        probs = self.model.predict_proba(self.vectorizer.transform([text[:40]]))[0]
         latency_s = time.perf_counter() - t0
         best = probs.argmax()
         return Prediction(str(self.classes[self.model.classes_[best]]), float(probs[best]), latency_s,
