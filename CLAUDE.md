@@ -47,7 +47,7 @@ summary of results, so keep it accurate.
 - `training/`: encoder fine-tuning (`encoder_modal.py`, run once, writes `results/encoder_training.json`),
   warm batch-inference app `encoder_serve.py` (`modal deploy`, app `doc-router-encoder`), shared
   `modal_env.py` and pure helpers `common.py`.
-- Phase 2 (evaluation harness) specs: `docs/phase2.md` (done). Phase 3 (fine-tuning) specs:
+- Phase specs: `docs/phase1.md` (model serving, done), `docs/phase2.md` (evaluation harness, done). Phase 3 (fine-tuning) specs:
   `docs/phase3.md`. New code goes in `eval/`, `training/`,
   `data/`, `tests/`.
 
