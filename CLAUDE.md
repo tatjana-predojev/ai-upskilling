@@ -22,6 +22,9 @@ summary of results, so keep it accurate.
   served as `qwen`.
 - Fine-tuned encoder: `FacebookAI/xlm-roberta-base` (multilingual), fine-tuned on the `train`
   split on a Modal L4, served as `encoder`. Batch inference on Modal, cost measured in L4 seconds.
+- Fine-tuned Qwen (Phase 3): the same Qwen3-4B with a QLoRA adapter, served the same way as `qwen`
+  (vLLM, FP8, L4, same prompt and schema) as `qwen-sft` and `qwen-grpo`. These are extra rows next
+  to the three main models, not replacements.
 - API LLM: OpenAI `gpt-4.1-mini`. This is the only paid API, so don't add other providers.
 - Output is constrained to the label list with a strict JSON schema `{"label": <enum>}` (see
   `serving/client_classifier.py`).
@@ -44,7 +47,8 @@ summary of results, so keep it accurate.
 - `training/`: encoder fine-tuning (`encoder_modal.py`, run once, writes `results/encoder_training.json`),
   warm batch-inference app `encoder_serve.py` (`modal deploy`, app `doc-router-encoder`), shared
   `modal_env.py` and pure helpers `common.py`.
-- Phase 2 (evaluation harness) specs: `docs/phase2.md`. New code goes in `eval/`, `training/`,
+- Phase 2 (evaluation harness) specs: `docs/phase2.md` (done). Phase 3 (fine-tuning) specs:
+  `docs/phase3.md`. New code goes in `eval/`, `training/`,
   `data/`, `tests/`.
 
 ## Commands
@@ -81,7 +85,7 @@ The Modal URL is set in `VLLM_URL` in `serving/client_classifier.py`.
   beyond a `--n 5` smoke test. Never leave a Modal app running.
 - Hugging Face downloads, the Modal endpoint and the OpenAI API are available only on the developer's
   machine.
-- Before saying a task is done, run its "done when" checks (`docs/phase2.md`) and `uv run pytest` if
+- Before saying a task is done, run its "done when" checks (`docs/phase2.md`, `docs/phase3.md`) and `uv run pytest` if
   tests exist.
 - Python 3.12, uv for dependencies (`uv add`, groups for optional extras), type hints, small pure
   functions, `argparse` CLIs runnable with `uv run`.
