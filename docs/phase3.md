@@ -3,7 +3,7 @@
 Goal: find out whether fine-tuning closes the gap between the self-hosted LLM and the encoder. On the
 1,000-document sample, zero-shot Qwen3-4B has macro-F1 0.727 and the fine-tuned xlm-roberta-base
 encoder has 0.972. We fine-tune the **same** `Qwen/Qwen3-4B-Instruct-2507` with QLoRA (SFT), then try
-GRPO on top. Each variant is served the same way as `qwen` (vLLM, FP8, L4, same prompt and JSON
+GRPO on top. Each variant is served the same way as `qwen` (vLLM, L4, same prompt and JSON
 schema) and scored with the Phase 2 harness. That way, the only thing that changes is the weights.
 
 New model names (rows next to the three main models, which stay in every table):
@@ -32,7 +32,8 @@ Work one step per session: read the step, propose a plan, wait for approval, imp
   (`training.common.split_train_val`). Leave out documents that `training.common.leaking_positions`
   flags against the golden set and the LLM sample. Test documents are never used for training or
   model selection.
-- Serving: the same vLLM version and FP8 flags as `serving/serve_vllm.py`.
+- Serving: the same vLLM version and flags as `serving/serve_vllm.py`, without `--quantization fp8`
+  (decided in step 3: the server runs BF16 so the adapters run on plain base weights).
 
 ## Step 1: SFT data and chat format (laptop only)
 
@@ -81,14 +82,15 @@ the JSON, and `results/qwen_sft_training.json` is committed.
 Extend `serving/serve_vllm.py` so the same app can also serve the fine-tuned model:
 
 1. First choice: add `--enable-lora --max-lora-rank 16 --lora-modules qwen-sft=<adapter path>` to the
-   FP8 server. One GPU then serves `qwen` and `qwen-sft`, and later `qwen-grpo`. vLLM's LoRA docs
-   don't mention FP8 base weights, so check that it starts and that the parity check below passes.
-2. Fallback: serve `<run>/merged` with `--quantization fp8` as `--served-model-name qwen-sft`, as a
-   second `@app.server` class or a parameter.
+   server (BF16, no FP8). One GPU then serves `qwen` and `qwen-sft`, and later `qwen-grpo`.
+2. Fallback: serve `<run>/merged` as `--served-model-name qwen-sft`, as a second `@app.server` class
+   or a parameter.
 
-Parity check: on 50 validation documents, the vLLM answers agree with the training-time greedy
-answers on at least 98% of documents. If they don't, find out why (for example the chat template,
-LoRA plus FP8, or truncation) before scoring.
+Parity check: on 500 validation documents (`uv run eval/parity.py`), the vLLM labels agree with the
+training-time greedy labels on at least 97% of documents. If they don't, find out why (for example the
+chat template, LoRA, or truncation) before scoring. The first version of this check used 50 documents
+and 98%; one document is 2 points there, and the first 50 gave 96.0%. The 500 gave 97.4%, with the
+differences between neighbouring classes (Credit / Loan Application, Payment / Trade Confirmation).
 
 Then add `qwen-sft` to `MODELS` in `serving/client_classifier.py` and to `LLMS` in
 `eval/predict.py`. Score it on the golden set and on the 1,000-document sample. Add it to

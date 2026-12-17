@@ -5,6 +5,7 @@
 | Model | Accuracy | Macro-F1 | ECE | Accuracy at 90% coverage | p50 latency (ms) | p95 latency (ms) | USD per 1k docs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Qwen3-4B (zero-shot) | 72.7% | 0.715 | 0.235 | 75.2% | 1,865 | 2,457 | 0.0138 |
+| Qwen3-4B + LoRA (SFT) | 96.0% | 0.954 | 0.020 | 98.1% | 2,790 | 3,276 | 0.0194 |
 | xlm-roberta-base (fine-tuned) | 96.0% | 0.955 | 0.022 | 99.3% | 291 | 400 | 0.0013 |
 | gpt-4.1-mini (zero-shot) | 83.3% | 0.807 | 0.144 | 88.1% | 703 | 1,146 | 0.3435 |
 | TF-IDF + LightGBM | 96.0% | 0.952 | 0.025 | 99.3% | 2 | 3 | <0.0001 (est.) |
@@ -14,19 +15,20 @@
 
 - Labels are the dataset's synthetic `document_type`, with no manual review. They may be noisy.
 - 4 to 7 documents per class, so per-class scores and macro-F1 are coarse.
-- The classical models were trained on the full train split. The LLMs are zero-shot.
-- Confidence: LLMs use exp(sum of the label tokens' log-probabilities) under constrained output, classical models the top class probability. The two LLM servers may not compute log-probabilities the same way.
+- The classical models and the encoder were trained on the full train split. `qwen` and gpt-4.1-mini are zero-shot; Qwen3-4B + LoRA (SFT) was fine-tuned on 6,000 train examples (100 per class), with the same prompt and schema.
+- Confidence: LLMs use exp(sum of the label tokens' log-probabilities) under constrained output, classical models the top class probability. The two LLM servers may not compute log-probabilities the same way. `qwen` and the adapter run on the same vLLM server.
 - ECE uses 10 equal-width bins. Documents tied at the 90% cut count with their average accuracy.
 - LLM latency is measured with 32 requests in flight. Classical latency is one document at a time on a laptop CPU, so the two are not like for like.
 - Encoder: confidence is the raw softmax. After temperature scaling (one value fit on the validation split, not on this set) its ECE here would be 0.024.
 - Encoder latency is one document per call, sequentially, from the laptop (includes the network, 1 request in flight); its cost is the L4 seconds of a batched pass (batches of 32).
-- Cost: OpenAI is tokens times list price; Qwen is wall time times the Modal container price, at full load (short runs make this rough); classical is an estimate that prices the laptop's prediction time as one Modal CPU core. Prices are in `serving/cost_analysis.py`.
+- Cost: OpenAI is tokens times list price; Qwen (with or without the adapter) is wall time times the Modal container price, at full load (short runs make this rough); classical is an estimate that prices the laptop's prediction time as one Modal CPU core. Prices are in `serving/cost_analysis.py`.
+- `qwen` was measured on a server with FP8 quantization; Qwen3-4B + LoRA (SFT) runs on the same GPU without it (BF16, base weights plus the adapter), so its latency, throughput and cost are not like for like with `qwen`'s. Re-running `qwen` on the BF16 + LoRA server (2026-12-17, 300 golden documents, not cached): p50 2.52 s instead of 1.87 s, p95 3.31 s instead of 2.46 s, accuracy 71.7% instead of 72.7%. On that server the adapter itself costs about 10% more latency and 8% fewer documents per second than the base model.
 
 ## Details
 
 - [Per-class F1](figures/per_class_f1.md)
 - [Most confused pairs](figures/confused_pairs.md)
-- [The 1,000-document comparison of the three main models](comparison_llm1000.md)
+- [The 1,000-document comparison of the main models](comparison_llm1000.md)
 
 ![Reliability diagram](figures/reliability.png)
 

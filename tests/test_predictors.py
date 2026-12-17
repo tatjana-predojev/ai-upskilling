@@ -47,3 +47,18 @@ def test_run_cached_calls_only_for_missing_ids_and_skips_failures(tmp_path):
     assert run_cached("fake", lambda: fake, docs, path) == (1, ["boom"])
     assert fake.seen == ["x", "bad", "bad", "y"]
     assert [r["id"] for r in read_jsonl(path)] == [0, 2]
+
+
+def test_label_confidence_with_the_fine_tuned_answer_format():
+    content = '{ "label": "MT940" }'
+    tokens = [('{ "', -2.0), ("label", -1.0), ('":', -0.1), (' "', -0.1), ("MT", -0.3), ("940", -0.05),
+              ('"', -0.01), (" }", -0.02), ("<|im_end|>", -0.5)]
+    assert label_confidence(content, "MT940", tokens) == pytest.approx(math.exp(-0.35))  # only "MT" and "940" overlap the value
+
+
+def test_qwen_adapters_are_self_hosted_models():
+    from serving.client_classifier import MODELS, is_self_hosted
+
+    assert is_self_hosted("qwen") and is_self_hosted("qwen-sft") and not is_self_hosted("openai")
+    assert MODELS["qwen-sft"]["api_base"] == MODELS["qwen"]["api_base"]
+    assert MODELS["qwen-sft"]["model"] == "hosted_vllm/qwen-sft"

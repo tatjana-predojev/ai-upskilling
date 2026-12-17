@@ -15,6 +15,21 @@
 | Email | Customer support conversational log | 2 |
 | Financial Data Feed | Financial Statement | 2 |
 
+## Qwen3-4B + LoRA (SFT)
+
+| True | Predicted | Docs |
+| --- | --- | --- |
+| Loan Application | Credit Application | 2 |
+| Annual Report | Financial Statement | 1 |
+| BAI Format | Bank Statement | 1 |
+| Bank Statement | Credit Card Statement | 1 |
+| Compliance Certificate | Financial Disclosure Statement | 1 |
+| Employment Contract | Customer Agreement | 1 |
+| Loan Agreement | Real Estate Loan Agreement | 1 |
+| Regulatory Filing | Audit Report | 1 |
+| Regulatory Filing | Compliance Certificate | 1 |
+| Tax Return | Corporate Tax Return | 1 |
+
 ## xlm-roberta-base (fine-tuned)
 
 | True | Predicted | Docs |
