@@ -37,6 +37,9 @@ dev = [
 inspect = [
     "inspect-ai>=0.3.297",
 ]
+llm = [
+    "transformers>=5.27.1",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
