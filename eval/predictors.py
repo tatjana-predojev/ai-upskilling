@@ -13,7 +13,8 @@ import litellm
 import modal
 
 from eval.classical import MODEL_DIR
-from serving.client_classifier import MODELS, messages, response_format, wait_until_healthy
+from serving.client_classifier import (MODELS, is_self_hosted, messages, response_format,
+                                       wait_until_healthy)
 
 
 @dataclass
@@ -84,7 +85,7 @@ def label_confidence(content: str, label: str, tokens: list[tuple[str, float]]) 
 
 
 class LLMPredictor:
-    """qwen (Modal endpoint) or openai, with the prompt and schema of serving/client_classifier.py."""
+    """qwen or a qwen-* adapter (Modal endpoint) or openai, with the prompt and schema of serving/client_classifier.py."""
 
     def __init__(self, name: str, labels: list[str], concurrency: int = 32) -> None:
         self.name = name
@@ -94,8 +95,8 @@ class LLMPredictor:
     def predict(self, texts: list[str]) -> list[Prediction]:
         if not texts:
             return []
-        if self.name == "qwen":
-            print(f"qwen: server healthy after {wait_until_healthy():.0f}s", flush=True)
+        if is_self_hosted(self.name):
+            print(f"{self.name}: server healthy after {wait_until_healthy():.0f}s", flush=True)
         return asyncio.run(self._predict_all(texts))
 
     async def _predict_all(self, texts: list[str]) -> list[Prediction]:

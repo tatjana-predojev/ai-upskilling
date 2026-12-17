@@ -18,12 +18,13 @@ summary of results, so keep it accurate.
 - Golden set: `data/golden_v1.jsonl`, 300 `test` documents outside the LLM sample (`data/README.md`).
   SHA-256 `9530d1fc45ca2451b2c5ebee9911746aafbad44b3a1f362b5d8190b4e564951b`. Never edit it; a change
   means a new version.
-- Self-hosted LLM: `Qwen/Qwen3-4B-Instruct-2507`, vLLM on a Modal L4 with `--quantization fp8`,
-  served as `qwen`.
+- Self-hosted LLM: `Qwen/Qwen3-4B-Instruct-2507`, vLLM on a Modal L4, served as `qwen`. The Phase 1
+  and 2 `qwen` results were measured with `--quantization fp8`; from Phase 3 step 3 the server runs
+  BF16 (no quantization) so that the fine-tuned adapters can run on it.
 - Fine-tuned encoder: `FacebookAI/xlm-roberta-base` (multilingual), fine-tuned on the `train`
   split on a Modal L4, served as `encoder`. Batch inference on Modal, cost measured in L4 seconds.
 - Fine-tuned Qwen (Phase 3): the same Qwen3-4B with a QLoRA adapter, served the same way as `qwen`
-  (vLLM, FP8, L4, same prompt and schema) as `qwen-sft` and `qwen-grpo`. These are extra rows next
+  (vLLM, L4, same prompt and schema) as `qwen-sft` and `qwen-grpo`. These are extra rows next
   to the three main models, not replacements.
 - API LLM: OpenAI `gpt-4.1-mini`. This is the only paid API, so don't add other providers.
 - Output is constrained to the label list with a strict JSON schema `{"label": <enum>}` (see

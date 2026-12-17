@@ -16,8 +16,16 @@ VLLM_URL = "https://tatjana-predojev--doc-router-vllm-server.us-east.modal.direc
 MODELS = {
     "qwen": dict(model="hosted_vllm/qwen", api_base=f"{VLLM_URL}/v1",
                  api_key=os.getenv("MODAL_PROXY_TOKEN")),  # sent as "Authorization: Bearer <key>"
+    # the LoRA adapter of training/llm_sft_modal.py, served by the same vLLM server
+    "qwen-sft": dict(model="hosted_vllm/qwen-sft", api_base=f"{VLLM_URL}/v1",
+                     api_key=os.getenv("MODAL_PROXY_TOKEN")),
     "openai": dict(model="openai/gpt-4.1-mini"),
 }
+
+
+def is_self_hosted(which: str) -> bool:
+    """True for the models on the Modal vLLM server: qwen and the fine-tuned qwen-* adapters."""
+    return which == "qwen" or which.startswith("qwen-")
 
 
 def wait_until_healthy(timeout_s: float = 30 * 60, interval_s: float = 5) -> float:
@@ -120,7 +128,7 @@ def summarize(recs: list[dict]) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--models", nargs="+", default=list(MODELS), choices=list(MODELS))
+    ap.add_argument("--models", nargs="+", default=["qwen", "openai"], choices=list(MODELS))
     ap.add_argument("--n", type=int, default=200)
     ap.add_argument("--concurrency", type=int, default=8)
     ap.add_argument("--out", type=Path, default=Path("predictions"))
@@ -132,7 +140,7 @@ def main() -> None:
             print(path.name)
             summarize([json.loads(line) for line in path.read_text().splitlines()])
         return
-    if "qwen" in args.models and not os.getenv("MODAL_PROXY_TOKEN"):
+    if any(map(is_self_hosted, args.models)) and not os.getenv("MODAL_PROXY_TOKEN"):
         ap.error("MODAL_PROXY_TOKEN (Modal proxy token) is not set in .env")
 
     ds = load_dataset("gretelai/synthetic_pii_finance_multilingual", split="test")
@@ -142,8 +150,8 @@ def main() -> None:
     stamp = time.strftime("%Y%m%d-%H%M%S")
 
     for which in args.models:
-        if which == "qwen":
-            print(f"qwen: server healthy after {wait_until_healthy():.0f}s (cold start, excluded from metrics)")
+        if is_self_hosted(which):
+            print(f"{which}: server healthy after {wait_until_healthy():.0f}s (cold start, excluded from metrics)")
         recs = asyncio.run(run(which, sample, labels, args.concurrency))
         path = args.out / f"{which}_{stamp}.jsonl"
         path.write_text("".join(json.dumps(r) + "\n" for r in recs))
