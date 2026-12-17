@@ -3,7 +3,10 @@ from collections import Counter
 
 from serving.client_classifier import messages
 from training.common import split_train_val
-from training.llm_data import answer, per_class_sample, sft_example, split_positions
+import pytest
+
+from training.llm_data import (IGNORE, answer, parse_answer, per_class_sample, sft_example,
+                               split_positions, tokenize_example, validation_metrics)
 from tests.test_training_common import doc
 
 LABELS = ["CSV", "MT940", "Naïve Café"]
@@ -67,3 +70,50 @@ def test_split_positions_drops_golden_before_and_llm_sample_after_the_split():
     assert out["dropped_llm_sample"] == 2  # both sample documents fell into train
     assert len(out["train"]) + len(out["val"]) + out["dropped_llm_sample"] == 119
     assert not set(out["train"]) & set(out["val"])
+
+
+class CharTokenizer:
+    """One token per character, with a ChatML-like template: enough to test the masking."""
+
+    def apply_chat_template(self, msgs, add_generation_prompt=False, tokenize=False):
+        text = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in msgs)
+        return text + ("<|im_start|>assistant\n" if add_generation_prompt else "")
+
+    def __call__(self, text, add_special_tokens=False):
+        return {"input_ids": [ord(c) for c in text]}
+
+
+def test_tokenize_example_puts_the_loss_on_the_completion_only():
+    ex = sft_example("doc", "CSV", LABELS)
+    tok = tokenize_example(CharTokenizer(), ex, max_len=10**4)
+    trained = "".join(chr(t) for t, y in zip(tok["input_ids"], tok["labels"]) if y != IGNORE)
+    assert trained == answer("CSV") + "<|im_end|>\n"
+    assert all(y == IGNORE for y in tok["labels"][:len("<|im_start|>assistant\n")])
+    assert len(tok["labels"]) == len(tok["input_ids"]) == len(tok["attention_mask"])
+    assert [t for t, y in zip(tok["input_ids"], tok["labels"]) if y != IGNORE] == \
+        [y for y in tok["labels"] if y != IGNORE]
+
+
+def test_tokenize_example_refuses_to_truncate():
+    with pytest.raises(ValueError):
+        tokenize_example(CharTokenizer(), sft_example("doc", "CSV", LABELS), max_len=50)
+
+
+def test_parse_answer_accepts_both_whitespace_forms_the_base_model_writes():
+    assert parse_answer('{ "label": "CSV" }', LABELS) == "CSV"
+    assert parse_answer('{  \n  "label": "CSV"  \n}', LABELS) == "CSV"
+    assert parse_answer('{"label":"Naïve Café"}', LABELS) == "Naïve Café"
+
+
+@pytest.mark.parametrize("text", ["", "CSV", "{", '{"label": "Other"}', '{"x": "CSV"}', '["CSV"]',
+                                  '{"label": 3}', '{"label": null}'])
+def test_parse_answer_rejects_invalid_answers(text):
+    assert parse_answer(text, LABELS) is None
+
+
+def test_validation_metrics_count_invalid_answers_as_wrong():
+    gold = ["CSV", "CSV", "MT940", "MT940"]
+    answers = [answer("CSV"), "not json", answer("MT940"), answer("CSV")]
+    m = validation_metrics(gold, answers, LABELS)
+    assert m["n"] == 4 and m["accuracy"] == 0.5 and m["invalid_share"] == 0.25
+    assert 0 < m["macro_f1"] < 0.5  # the unused third label contributes an F1 of 0

@@ -58,6 +58,50 @@ def per_class_sample(labels: list[str], k: int, seed: int = SEED) -> list[int]:
     return sorted(picked)
 
 
+MAX_SEQ_LENGTH = 800  # step 1 measured p95 = 750 and max = 788 tokens for k=100
+IGNORE = -100  # label of tokens that carry no loss
+
+
+def tokenize_example(tokenizer, example: dict, max_len: int = MAX_SEQ_LENGTH) -> dict:
+    """input_ids, attention_mask and labels of one chat example, with the loss on the answer only.
+
+    The prompt is rendered the way vLLM renders it (generation prompt included) and gets label -100.
+    The completion is the answer, `<|im_end|>` and the `\\n` the chat template adds after it. Prompt and
+    completion are tokenized separately and joined, so the split is exact. Never truncates: a longer
+    example raises, because a cut answer would teach the model to stop early.
+    """
+    *prompt_msgs, reply = example["messages"]
+    prompt = tokenizer.apply_chat_template(prompt_msgs, add_generation_prompt=True, tokenize=False)
+    completion = reply["content"] + "<|im_end|>\n"
+    prompt_ids = tokenizer(prompt, add_special_tokens=False)["input_ids"]
+    completion_ids = tokenizer(completion, add_special_tokens=False)["input_ids"]
+    ids = prompt_ids + completion_ids
+    if len(ids) > max_len:
+        raise ValueError(f"example has {len(ids)} tokens, more than max_len={max_len}")
+    return dict(input_ids=ids, attention_mask=[1] * len(ids),
+                labels=[IGNORE] * len(prompt_ids) + completion_ids)
+
+
+def parse_answer(text: str, labels: list[str]) -> str | None:
+    """The label in a model answer, or None for invalid JSON, a missing key or a label outside the list."""
+    try:
+        label = json.loads(text)["label"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return label if isinstance(label, str) and label in set(labels) else None
+
+
+def validation_metrics(gold: list[str], answers: list[str], labels: list[str]) -> dict:
+    """Accuracy, macro-F1 and the share of invalid answers; an invalid answer counts as wrong."""
+    from eval.metrics import macro_f1
+
+    preds = [parse_answer(a, labels) for a in answers]
+    shown = [p if p is not None else "<invalid>" for p in preds]
+    return dict(n=len(gold), accuracy=sum(g == p for g, p in zip(gold, preds)) / len(gold),
+                macro_f1=macro_f1(gold, shown, labels),
+                invalid_share=sum(p is None for p in preds) / len(gold))
+
+
 def split_positions(texts: list[str], types: list[str], golden_texts: list[str],
                     llm_texts: list[str]) -> dict:
     """The encoder's train / validation split, with the LLM-sample near-duplicates left out of train.
@@ -76,14 +120,14 @@ def split_positions(texts: list[str], types: list[str], golden_texts: list[str],
                 dropped_golden=len(golden_leaks), dropped_llm_sample=len(set(train) & llm_leaks))
 
 
-def load_split() -> dict:
+def load_split(golden_path: Path = GOLDEN_PATH) -> dict:
     """Download the dataset and build the split. `labels` is the 60-class list in the served order."""
     from datasets import load_dataset
 
     ds = load_dataset(DATASET)
     train = ds["train"].shuffle(seed=SEED)  # the encoder's order
     texts, types = list(train["generated_text"]), list(train["document_type"])
-    golden = [json.loads(line) for line in GOLDEN_PATH.read_text(encoding="utf-8").splitlines()]
+    golden = [json.loads(line) for line in golden_path.read_text(encoding="utf-8").splitlines()]
     llm_sample = ds["test"].shuffle(seed=SEED).select(range(1000))["generated_text"]
     out = split_positions(texts, types, [d["text"] for d in golden], list(llm_sample))
     out["labels"] = label_list(list(ds["train"]["document_type"]))
@@ -110,6 +154,22 @@ def check_chat_format(tokenizer, doc: str, label: str, labels: list[str]) -> lis
         problems.append("the prompt (what vLLM renders) is not a prefix of the full example")
     elif full[len(prompt):] != completion:
         problems.append(f"text after the prompt is {full[len(prompt):]!r}, expected {completion!r}")
+    return problems
+
+
+def check_loss_mask(tokenizer, example: dict) -> list[str]:
+    """Problems with the tokens and labels of one example (empty list = fine)."""
+    problems = []
+    tok = tokenize_example(tokenizer, example, max_len=10**6)
+    full = tokenizer.apply_chat_template(example["messages"], tokenize=False)
+    if tok["input_ids"] != tokenizer(full, add_special_tokens=False)["input_ids"]:
+        problems.append("prompt + completion ids differ from tokenizing the full template")
+    trained = [t for t, y in zip(tok["input_ids"], tok["labels"]) if y != IGNORE]
+    expected = example["messages"][-1]["content"] + "<|im_end|>\n"
+    if tokenizer.decode(trained) != expected:
+        problems.append(f"trained tokens decode to {tokenizer.decode(trained)!r}, expected {expected!r}")
+    if any(y != t for t, y in zip(tok["input_ids"], tok["labels"]) if y != IGNORE):
+        problems.append("a label differs from its input id")
     return problems
 
 
@@ -160,6 +220,15 @@ def stats(k: int) -> int:
     print(f"  chat format (answer last, prompt is a prefix) on 200 examples: "
           f"{'ok' if not problems else problems[:3]}")
     failed += bool(problems)
+    problems = [p for i in chosen[:200]
+                for p in check_loss_mask(tokenizer, sft_example(texts[i], types[i], labels))]
+    print(f"  loss only on answer + <|im_end|> + newline, ids equal the full template: "
+          f"{'ok' if not problems else problems[:3]}")
+    failed += bool(problems)
+    longest = max(lengths)
+    print(f"  longest example {longest} tokens, max_seq_length {MAX_SEQ_LENGTH}: "
+          f"{'ok' if longest <= MAX_SEQ_LENGTH else 'TOO LONG'}")
+    failed += longest > MAX_SEQ_LENGTH
     same, total = check_prompt_tokens(tokenizer, data["golden"], labels)
     print(f"  prompt token count equals what vLLM reported: {same}/{total} golden documents")
     failed += same != total
