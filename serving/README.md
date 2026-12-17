@@ -23,11 +23,8 @@ The Modal server also needs a Modal secret named `huggingface` holding `HF_TOKEN
 ## Deploy the Qwen server
 
 ```bash
-# persistent deployment (stays up with min_containers=1)
+# persistent deployment (stays up with min_containers=1 until you stop it)
 uv run modal deploy serving/serve_vllm.py
-
-# or temporary, hot-reloading, stops when you press Ctrl+C
-uv run modal serve serving/serve_vllm.py
 
 uv run modal app logs doc-router-vllm   # watch startup: weights load, compile, "Application startup complete"
 uv run modal app stop doc-router-vllm   # take it down (the GPU is billed while a container is up)
@@ -37,8 +34,8 @@ The server is OpenAI-compatible and is served under the name `qwen`:
 `/v1/chat/completions` for requests and `/health` for readiness. Requests need
 `Authorization: Bearer <MODAL_PROXY_TOKEN>`.
 
-`modal serve` and `modal deploy` produce different URLs. The `-dev` suffix is the `serve` one.
-After a deploy, copy the printed URL into `VLLM_URL` in `client_classifier.py`.
+After a deploy, copy the printed URL into `VLLM_URL` in `client_classifier.py` if it changed.
+Editing `serve_vllm.py` does not change the running app until you deploy again.
 
 ## Run the client
 
