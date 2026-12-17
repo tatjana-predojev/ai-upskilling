@@ -63,7 +63,9 @@ checkpoint, a golden-hash check, and a `fetch` entry point that rewrites
 
 - Train on `per_class_sample(k=100)`, which is about 6,000 examples, for 1 epoch. Use learning rate
   2e-4 with cosine decay and 3% warmup, an effective batch of 16, bf16, gradient checkpointing, and
-  `max_seq_length` from Step 1.
+  `max_seq_length` from Step 1 (measured: p95 = 750 tokens, max 788, so use 800 and nothing is cut).
+  The chat template ends an example with `<|im_end|>\n`; the completion-only mask must cover the
+  answer, `<|im_end|>` and that `\n`.
 - Evaluate on 500 validation documents by greedy decoding of the label: report accuracy, macro-F1
   and the share of invalid JSON. This is the model-selection number, not the golden set.
 - Save the adapter to a new Volume, `qwen-models`, under `<run>/adapter`. Also save the merged BF16

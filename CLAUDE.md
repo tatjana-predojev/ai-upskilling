@@ -46,7 +46,8 @@ summary of results, so keep it accurate.
   (0.05) below `results/thresholds.json`; after an intended change run `uv run eval/check.py --update`.
 - `training/`: encoder fine-tuning (`encoder_modal.py`, run once, writes `results/encoder_training.json`),
   warm batch-inference app `encoder_serve.py` (`modal deploy`, app `doc-router-encoder`), shared
-  `modal_env.py` and pure helpers `common.py`.
+  `modal_env.py` and pure helpers `common.py`. `training/llm_data.py`: SFT examples, per-class sample
+  and split for the Qwen fine-tuning (`uv run --group llm training/llm_data.py --k 100 --stats`).
 - Phase specs: `docs/phase1.md` (model serving, done), `docs/phase2.md` (evaluation harness, done). Phase 3 (fine-tuning) specs:
   `docs/phase3.md`. New code goes in `eval/`, `training/`,
   `data/`, `tests/`.
