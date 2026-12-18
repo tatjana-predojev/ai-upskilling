@@ -116,6 +116,8 @@ uv run modal app stop doc-router-vllm            # stop what you deployed
 uv run modal app stop doc-router-encoder
 ```
 
+![Modal dashboard for the doc-router apps](results/figures/modal-dashboard-doc-router-2026-12-14.png)
+
 | Folder      | Contents                                                        |
 |-------------|-----------------------------------------------------------------|
 | `serving/`  | vLLM app, LLM client, cost analysis                             |
