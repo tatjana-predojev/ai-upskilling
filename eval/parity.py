@@ -1,7 +1,9 @@
-"""Parity check: does the vLLM server give qwen-sft the same labels as the training-time greedy decoding?
+"""Parity check: does the vLLM server give qwen-sft (or qwen-grpo) the labels of the training-time greedy decoding?
 
     uv run modal volume get qwen-models qwen-sft/val_predictions.jsonl predictions/qwen-sft_val_train.jsonl
     uv run eval/parity.py            # the first 500 documents
+    uv run modal volume get qwen-models qwen-grpo/val_predictions.jsonl predictions/qwen-grpo_val_train.jsonl
+    uv run eval/parity.py --model qwen-grpo --val-predictions predictions/qwen-grpo_val_train.jsonl
 
 The file holds the raw greedy answers of training/llm_sft_modal.py on held-out train documents. Here
 the first n of them (500 by default) are sent to the server with the harness prompt and schema. Only the labels are

@@ -23,6 +23,7 @@ from serving.cost_analysis import MODAL_CPU_CORE_PER_S, busy_seconds, cost_usd
 MODELS = {
     "qwen": ("Qwen3-4B (zero-shot)", "#257de0", "-"),
     "qwen-sft": ("Qwen3-4B + LoRA (SFT)", "#7b4fd6", "-"),
+    "qwen-grpo": ("Qwen3-4B + LoRA (SFT + GRPO)", "#c2185b", "-"),
     "encoder": ("xlm-roberta-base (fine-tuned)", "#f47230", "-"),
     "openai": ("gpt-4.1-mini (zero-shot)", "#00b894", "-"),
     "lgbm": ("TF-IDF + LightGBM", "#f2a600", "--"),
@@ -56,7 +57,7 @@ def usd_per_1k(name: str, recs: list[dict]) -> float:
     return total / len(recs) * 1000
 
 
-MAIN = ("qwen", "qwen-sft", "encoder", "openai")
+MAIN = ("qwen", "qwen-sft", "qwen-grpo", "encoder", "openai")
 
 
 def calibrated_ece(recs: list[dict]) -> float | None:
@@ -168,7 +169,9 @@ def leaderboard(preds: dict[str, list[dict]], labels: list[str], version: str) -
         "like for like with `qwen`'s. Re-running `qwen` on the BF16 + LoRA server (2026-12-17, 300 golden "
         "documents, not cached): p50 2.52 s instead of 1.87 s, p95 3.31 s instead of 2.46 s, accuracy "
         "71.7% instead of 72.7%. On that server the adapter itself costs about 10% more latency and "
-        "8% fewer documents per second than the base model.",
+        "8% fewer documents per second than the base model. `qwen-sft` was measured with the server's max LoRA "
+        "rank at 16; `qwen-grpo` (a rank-32 adapter, SFT and GRPO LoRAs stacked) with it at 32, so their "
+        "latencies are not strictly like for like.",
         "",
         "## Details",
         "",

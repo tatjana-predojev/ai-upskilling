@@ -14,11 +14,12 @@ image = (
 # cache model weights
 hf_cache = modal.Volume.from_name("huggingface-cache", create_if_missing=True)
 vllm_cache = modal.Volume.from_name("vllm-cache", create_if_missing=True)
-# fine-tuned LoRA adapters (training/llm_sft_modal.py), served next to the base model
+# fine-tuned LoRA adapters (training/llm_sft_modal.py, llm_grpo_modal.py), served next to the base model
 qwen_models = modal.Volume.from_name("qwen-models")
 ADAPTERS_DIR = Path("/qwen-models")
-ADAPTERS = {"qwen-sft": "qwen-sft/adapter"}  # served name -> folder in the Volume
-MAX_LORA_RANK = 16  # the adapters' rank
+ADAPTERS = {"qwen-sft": "qwen-sft/adapter",  # served name -> folder in the Volume
+            "qwen-grpo": "qwen-grpo/adapter"}  # qwen-sft stacked with the GRPO LoRA (training/llm_grpo_modal.py)
+MAX_LORA_RANK = 32  # qwen-sft has rank 16, qwen-grpo 32 (the two LoRAs stacked)
 
 app = modal.App("doc-router-vllm")
 

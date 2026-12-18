@@ -19,6 +19,9 @@ MODELS = {
     # the LoRA adapter of training/llm_sft_modal.py, served by the same vLLM server
     "qwen-sft": dict(model="hosted_vllm/qwen-sft", api_base=f"{VLLM_URL}/v1",
                      api_key=os.getenv("MODAL_PROXY_TOKEN")),
+    # qwen-sft plus the GRPO LoRA, stacked into one rank-32 adapter (training/llm_grpo_modal.py)
+    "qwen-grpo": dict(model="hosted_vllm/qwen-grpo", api_base=f"{VLLM_URL}/v1",
+                      api_key=os.getenv("MODAL_PROXY_TOKEN")),
     "openai": dict(model="openai/gpt-4.1-mini"),
 }
 

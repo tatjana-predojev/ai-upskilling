@@ -6,6 +6,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Qwen3-4B (zero-shot) | 72.7% | 0.715 | 0.235 | 75.2% | 1,865 | 2,457 | 0.0138 |
 | Qwen3-4B + LoRA (SFT) | 96.0% | 0.954 | 0.020 | 98.1% | 2,790 | 3,276 | 0.0194 |
+| Qwen3-4B + LoRA (SFT + GRPO) | 95.3% | 0.948 | 0.035 | 97.8% | 2,913 | 3,405 | 0.0204 |
 | xlm-roberta-base (fine-tuned) | 96.0% | 0.955 | 0.022 | 99.3% | 291 | 400 | 0.0013 |
 | gpt-4.1-mini (zero-shot) | 83.3% | 0.807 | 0.144 | 88.1% | 703 | 1,146 | 0.3435 |
 | TF-IDF + LightGBM | 96.0% | 0.952 | 0.025 | 99.3% | 2 | 3 | <0.0001 (est.) |
@@ -22,7 +23,7 @@
 - Encoder: confidence is the raw softmax. After temperature scaling (one value fit on the validation split, not on this set) its ECE here would be 0.024.
 - Encoder latency is one document per call, sequentially, from the laptop (includes the network, 1 request in flight); its cost is the L4 seconds of a batched pass (batches of 32).
 - Cost: OpenAI is tokens times list price; Qwen (with or without the adapter) is wall time times the Modal container price, at full load (short runs make this rough); classical is an estimate that prices the laptop's prediction time as one Modal CPU core. Prices are in `serving/cost_analysis.py`.
-- `qwen` was measured on a server with FP8 quantization; Qwen3-4B + LoRA (SFT) runs on the same GPU without it (BF16, base weights plus the adapter), so its latency, throughput and cost are not like for like with `qwen`'s. Re-running `qwen` on the BF16 + LoRA server (2026-12-17, 300 golden documents, not cached): p50 2.52 s instead of 1.87 s, p95 3.31 s instead of 2.46 s, accuracy 71.7% instead of 72.7%. On that server the adapter itself costs about 10% more latency and 8% fewer documents per second than the base model.
+- `qwen` was measured on a server with FP8 quantization; Qwen3-4B + LoRA (SFT) runs on the same GPU without it (BF16, base weights plus the adapter), so its latency, throughput and cost are not like for like with `qwen`'s. Re-running `qwen` on the BF16 + LoRA server (2026-12-17, 300 golden documents, not cached): p50 2.52 s instead of 1.87 s, p95 3.31 s instead of 2.46 s, accuracy 71.7% instead of 72.7%. On that server the adapter itself costs about 10% more latency and 8% fewer documents per second than the base model. `qwen-sft` was measured with the server's max LoRA rank at 16; `qwen-grpo` (a rank-32 adapter, SFT and GRPO LoRAs stacked) with it at 32, so their latencies are not strictly like for like.
 
 ## Details
 
