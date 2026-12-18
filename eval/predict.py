@@ -16,7 +16,7 @@ from datasets import load_dataset
 from eval.predictors import ClassicalPredictor, EncoderPredictor, LLMPredictor, Predictor
 
 CLASSICAL = ("lgbm", "logreg")
-LLMS = ("qwen", "qwen-sft", "openai")
+LLMS = ("qwen", "qwen-sft", "qwen-grpo", "openai")
 DATASET = "gretelai/synthetic_pii_finance_multilingual"
 LLM_SAMPLE_SIZE = 1000  # test.shuffle(seed=0).select(range(1000)); id = position, as in client_classifier.py
 

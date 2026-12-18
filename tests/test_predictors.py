@@ -60,5 +60,8 @@ def test_qwen_adapters_are_self_hosted_models():
     from serving.client_classifier import MODELS, is_self_hosted
 
     assert is_self_hosted("qwen") and is_self_hosted("qwen-sft") and not is_self_hosted("openai")
+    assert is_self_hosted("qwen-grpo")
     assert MODELS["qwen-sft"]["api_base"] == MODELS["qwen"]["api_base"]
     assert MODELS["qwen-sft"]["model"] == "hosted_vllm/qwen-sft"
+    assert MODELS["qwen-grpo"]["api_base"] == MODELS["qwen"]["api_base"]
+    assert MODELS["qwen-grpo"]["model"] == "hosted_vllm/qwen-grpo"

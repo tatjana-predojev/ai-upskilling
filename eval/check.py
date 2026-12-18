@@ -23,7 +23,7 @@ from eval.predictors import ClassicalPredictor
 THRESHOLDS = Path("results/thresholds.json")
 GOLDEN = Path("data/golden_v1.jsonl")
 CLASSICAL = ("lgbm", "logreg")
-CACHED = ("qwen", "qwen-sft", "encoder", "openai")
+CACHED = ("qwen", "qwen-sft", "qwen-grpo", "encoder", "openai")
 
 
 def golden_hash_problem(golden: Path, readme: Path) -> str | None:

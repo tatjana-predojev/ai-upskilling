@@ -23,6 +23,7 @@ from serving.cost_analysis import MODAL_CPU_CORE_PER_S, busy_seconds, cost_usd
 MODELS = {
     "qwen": ("Qwen3-4B (zero-shot)", "#257de0", "-"),
     "qwen-sft": ("Qwen3-4B + LoRA (SFT)", "#7b4fd6", "-"),
+    "qwen-grpo": ("Qwen3-4B + LoRA (SFT + GRPO)", "#c2185b", "-"),
     "encoder": ("xlm-roberta-base (fine-tuned)", "#f47230", "-"),
     "openai": ("gpt-4.1-mini (zero-shot)", "#00b894", "-"),
     "lgbm": ("TF-IDF + LightGBM", "#f2a600", "--"),
@@ -56,7 +57,7 @@ def usd_per_1k(name: str, recs: list[dict]) -> float:
     return total / len(recs) * 1000
 
 
-MAIN = ("qwen", "qwen-sft", "encoder", "openai")
+MAIN = ("qwen", "qwen-sft", "qwen-grpo", "encoder", "openai")
 
 
 def calibrated_ece(recs: list[dict]) -> float | None:
