@@ -1,8 +1,80 @@
 # Fine-tuning Qwen3-4B: what it bought
 
-Same base model, prompt and JSON schema as `qwen`, served on the same vLLM server. Numbers are from
-[`leaderboard.md`](leaderboard.md) (golden set, 300 documents) and
-[`comparison_llm1000.md`](comparison_llm1000.md) (1,000-document sample).
+The question: does fine-tuning close the gap between the self-hosted LLM and the fine-tuned encoder?
+`qwen-sft` is the same `Qwen/Qwen3-4B-Instruct-2507` with a QLoRA adapter trained on 6,000 `train`
+examples (100 per class); `qwen-grpo` adds a GRPO pass on top. Both are served by the same vLLM server
+as `qwen`, with the same prompt and JSON schema, and scored with the same harness. Everything below is
+generated from [`leaderboard.md`](leaderboard.md) (golden set, 300 documents),
+[`comparison_llm1000.md`](comparison_llm1000.md) (1,000-document sample) and the
+`results/*_training.json` files.
+
+## Final table
+
+Golden set (300 documents) for quality, calibration, latency and cost; the 1,000-document sample for
+throughput and a second macro-F1.
+
+| Model | Accuracy | Macro-F1 | ECE | p95 latency (ms) | USD per 1k docs | Macro-F1 (1,000 docs) | Docs/s (1,000 docs) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `qwen`: Qwen3-4B, zero-shot | 72.7% | 0.715 | 0.235 | 2,457 | 0.0138 | 0.727 | 15.7 |
+| `qwen-sft`: Qwen3-4B + LoRA (SFT) | 96.0% | 0.954 | 0.020 | 3,276 | 0.0194 | 0.935 | 11.8 |
+| `qwen-grpo`: Qwen3-4B + LoRA (SFT + GRPO) | 95.3% | 0.948 | 0.035 | 3,405 | 0.0204 | 0.933 | 10.9 |
+| `encoder`: xlm-roberta-base, fine-tuned | 96.0% | 0.955 | 0.022 | 400 | 0.0013 | 0.972 | 199.7 |
+| `openai`: gpt-4.1-mini, zero-shot | 83.3% | 0.807 | 0.144 | 1,146 | 0.3435 | 0.835 | 45.9 |
+| TF-IDF + LightGBM (reference) | 96.0% | 0.952 | 0.025 | 3 | <0.0001 (est.) | - | - |
+
+How to read it:
+
+- The golden set has 4 to 7 documents per class. One document is 0.3 points of accuracy, so 96.0%
+  against 95.3% is two documents.
+- LLM latency was measured with 32 requests in flight, the encoder's with one document per call and
+  LightGBM's on a laptop CPU, so latency is not like for like. Docs/s for the LLMs is wall time at 32 in
+  flight; for the encoder it is batched L4 seconds.
+- `qwen` was measured on a server with FP8 quantization, the two adapters without it (BF16 base
+  weights plus the adapter). On the BF16 server `qwen` was 35% slower at p50 (2.52 s against 1.87 s on
+  the golden set), so part of the fine-tuned models' extra latency is the server and not the adapter.
+  The adapters add about 10% latency on top. The `qwen-grpo` adapter has rank 32 (the SFT and GRPO LoRAs
+  stacked) and `qwen-sft` was timed with the server at rank 16, so those two are not strictly like for like.
+- ECE is the gap between confidence and accuracy; 0 is best.
+
+## Training cost
+
+| Model | Trained on | GPU | Time | USD |
+| --- | --- | --- | --- | --- |
+| `qwen-sft` | 6,000 examples (100 per class), 1 epoch | Modal L4 | 33 min | 0.52 |
+| `qwen-grpo` | 200 steps of 32 samples, on top of `qwen-sft` | Modal L4 | 38 min | 0.59 |
+| `qwen-grpo`, including its SFT start | | | | 1.11 |
+| `encoder` | 45,311 documents, 3 epochs | Modal L4 | 31 min | 0.48 |
+| TF-IDF + LightGBM | 50,346 documents | laptop CPU | about 40 min with logistic regression | 0 (no cloud cost) |
+| `qwen`, `openai` | nothing (zero-shot) | - | - | 0 |
+
+Time and USD are for the whole Modal function (data preparation, validation and saving included) at the
+prices in `serving/cost_analysis.py`. Smoke runs and serving are not counted.
+
+## Conclusion: fine-tune an LLM or an encoder?
+
+For this task, the encoder. After SFT, Qwen3-4B reaches the encoder's quality on the golden set (macro-F1
+0.954 against 0.955, accuracy 96.0% for both, ECE 0.020 against 0.022), and it is far ahead of the
+zero-shot model it started from (72.7% accuracy) and of gpt-4.1-mini (83.3%), at about one eighteenth of
+the API's cost per 1,000 documents (US$0.0194 against US$0.3435). But the encoder is better wherever the
+two differ in a way that is not noise or setup:
+
+- On the 1,000-document sample the encoder is ahead, 97.9% against 94.6% accuracy (macro-F1 0.972 against
+  0.935), and its confidence is better calibrated (ECE 0.006 against 0.017).
+- It costs about 14 to 15 times less per 1,000 documents (US$0.0013 against US$0.0186 to 0.0194), serves 17
+  times more documents per second on the sample (199.7 against 11.8) and answers a request in about an
+  eighth of the time (p95 400 ms against 3,276 ms on the golden set).
+- Its training run is cheaper (US$0.48 against US$0.52) even though it learns from 7.5 times more
+  examples.
+
+Two limits on this conclusion. First, the comparison is not at equal data: the encoder saw all 45,311
+training documents and `qwen-sft` 6,000 of them. We did not train either model at several data sizes, so
+this work does not say how the two compare with 100 or 1,000 labelled documents, where an LLM that
+already knows the task could do better. Second, TF-IDF + LightGBM also matches the encoder on the golden
+set (macro-F1 0.952) for no cloud cost, so on this synthetic data none of the neural models is needed to
+reach that quality; the encoder is the better of the neural ones.
+
+What fine-tuning bought is large for Qwen (macro-F1 0.715 to 0.954 on the golden set, ECE 0.235 to
+0.020) and what GRPO added on top is below.
 
 ## Did GRPO help when the label is already verifiable and SFT is already strong?
 

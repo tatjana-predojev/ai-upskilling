@@ -139,45 +139,9 @@ answers one question in a paragraph with numbers: did GRPO help when the label i
 verifiable and SFT is already strong? Cover the accuracy, the calibration (ECE) and the share of
 groups with zero reward variance.
 
-## Step 5: How much data does each model need?
-
-This is the research question. As labelled data shrinks, when does a fine-tuned LLM beat a
-fine-tuned encoder?
-
-- Train SFT adapters at k = 10, 30 and 100 examples per class; k = 100 is Step 2's run. Train the
-  encoder at k = 10, 30, 100 and the full set; full is the Phase 2 run. Use the same per-class
-  sample for both models at each k.
-- Encoder: add a `--k` option to `training/encoder_modal.py`. Keep the hyperparameters, but scale the
-  epochs so small runs take at least 300 steps.
-- Score every model on the golden set only, to keep it cheap. With multi-LoRA (Step 3, option 1),
-  all adapters run on one server.
-- `results/figures/data_efficiency.png` plots golden macro-F1 against examples per class (log x),
-  with one line per model family. Add horizontal lines for zero-shot `qwen` and `openai`, plus
-  TF-IDF + LightGBM trained at the same k as a reference.
-
-Done when: the figure and a table with training USD per point are in `results/finetune.md`, and the
-whole step costs under US$4.
-
-## Step 6: Forgetting check and model card
-
-- Forgetting: run a small general benchmark on `qwen` and `qwen-sft` through Inspect, using the
-  OpenAI-compatible provider from Phase 2 Step 5. Use IFEval from `inspect_evals` with `--limit 200`,
-  or another small benchmark if IFEval needs a judge. Report both scores in `results/finetune.md`.
-  The question is whether the adapter hurt general instruction following, and whether that matters
-  for a routing model.
-- Model card: `training/MODEL_CARD.md` for the `qwen-sft` adapter. It covers the base model, data
-  and licence (Apache 2.0 dataset), the training recipe, the golden and 1,000-document results next
-  to the three main models, the limitations (synthetic, unreviewed labels; 60 fixed classes; prompt
-  must list the labels) and the cost. Pushing it to the Hugging Face Hub is Tatjana's step, so prepare
-  the command but don't run it.
-
-Done when: both benchmark scores are in `results/finetune.md` and `training/MODEL_CARD.md` is
-committed.
-
 ## Deliverable
 
 `results/finetune.md`, linked from the README. It has the final table (`qwen`, `qwen-sft`,
 `qwen-grpo`, `encoder`, `openai`, with TF-IDF + LightGBM for reference) on quality, ECE, p95
-latency, throughput and cost per 1,000 docs, plus the training cost per model. It also has the
-data-efficiency figure and a short conclusion: whether to fine-tune an LLM or an encoder for this
-task, at what data size, and what GRPO added.
+latency, throughput and cost per 1,000 docs, plus the training cost per model, and a short
+conclusion: whether to fine-tune an LLM or an encoder for this task, and what GRPO added.
