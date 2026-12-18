@@ -13,6 +13,10 @@ Three model families compete on quality, calibration, latency and cost:
 | `encoder` | `FacebookAI/xlm-roberta-base`, fine-tuned on `train`   | batch inference on a Modal L4          |
 | `openai`  | `gpt-4.1-mini`, zero-shot                              | OpenAI API                             |
 
+Phase 3 fine-tunes the same Qwen model and adds two rows next to these (not replacing them):
+`qwen-sft` (QLoRA on 6,000 training examples) and `qwen-grpo` (SFT plus a GRPO pass), both served
+by the same vLLM server as `qwen`, with the same prompt and output schema.
+
 TF-IDF + LightGBM and logistic regression are classical reference baselines.
 
 ## Conclusion
@@ -25,6 +29,15 @@ documents to a human (ECE 0.022, 99.3% accuracy on the 90% it is most sure of), 
 less well. The catch: TF-IDF + LightGBM matches the encoder on the golden set at a fraction of the
 cost, so on this synthetic data a neural model is not needed to reach that quality.
 
+Fine-tuning closes most of the gap for Qwen. SFT on 6,000 examples (US$0.52 of GPU time) lifts the
+same Qwen3-4B from 72.7% to 96.0% accuracy on the golden set, level with the encoder (macro-F1 0.954
+against 0.955, ECE 0.020 against 0.022). On the 1,000-document sample the encoder is still ahead
+(97.9% against 94.6%), and it is about 14 times cheaper (US$0.0013 against US$0.0186 per 1,000 documents)
+and 9 times faster per request (p50 299 ms against 2,688 ms). A GRPO pass on top of SFT did not help:
+accuracy is the same within noise and calibration is worse (ECE 0.035 against 0.020 on the golden set),
+because 86% of the training groups had no reward variance to learn from
+([`results/finetune.md`](results/finetune.md)).
+
 ## Results
 
 ### Golden set (300 documents, about equal numbers per class)
@@ -32,6 +45,8 @@ cost, so on this synthetic data a neural model is not needed to reach that quali
 | Model                        | Accuracy | Macro-F1 | ECE   | Accuracy at 90% coverage | USD per 1k docs |
 |------------------------------|----------|----------|-------|--------------------------|-----------------|
 | Qwen3-4B (zero-shot)         | 72.7%    | 0.715    | 0.235 | 75.2%                    | 0.0138          |
+| Qwen3-4B + LoRA (SFT)        | 96.0%    | 0.954    | 0.020 | 98.1%                    | 0.0194          |
+| Qwen3-4B + LoRA (SFT + GRPO) | 95.3%    | 0.948    | 0.035 | 97.8%                    | 0.0204          |
 | xlm-roberta-base (fine-tuned)| 96.0%    | 0.955    | 0.022 | 99.3%                    | 0.0013          |
 | gpt-4.1-mini (zero-shot)     | 83.3%    | 0.807    | 0.144 | 88.1%                    | 0.3435          |
 | TF-IDF + LightGBM            | 96.0%    | 0.952    | 0.025 | 99.3%                    | <0.0001 (est.)  |
@@ -44,21 +59,25 @@ ECE (expected calibration error) is the gap between a model's confidence and how
 
 ### 1,000 test documents (throughput and cost)
 
-The same documents for all three (`test.shuffle(seed=0).select(range(1000))`), 15 December 2026.
+The same documents for all of them (`test.shuffle(seed=0).select(range(1000))`). The first, encoder and
+OpenAI columns were measured on 15 December 2026, the two fine-tuned Qwen columns on 17 and 18 December.
 
-|                        | Qwen3-4B on Modal        | xlm-roberta-base on Modal | gpt-4.1-mini            |
-|------------------------|--------------------------|---------------------------|-------------------------|
-| Accuracy               | 76.1%                    | 97.9%                     | 87.8%                   |
-| Macro-F1               | 0.727                    | 0.972                     | 0.835                   |
-| ECE                    | 0.200                    | 0.006                     | 0.102                   |
-| p50 / p95 latency      | 2,006 / 2,242 ms         | 299 / 419 ms              | 640 / 947 ms            |
-| Throughput             | 15.7 docs/s              | 199.7 docs/s              | 45.9 docs/s             |
-| **Cost per 1,000 docs**| **US$0.0139**            | **US$0.0013**             | **US$0.3425**           |
-| Cost basis             | wall time × L4 + 1 core  | batched L4 seconds + 4 cores | tokens × list price  |
-| Break-even utilization | 4.1%                     | 0.4%                      | -                       |
+|                        | Qwen3-4B (zero-shot) | Qwen3-4B + SFT | Qwen3-4B + SFT + GRPO | xlm-roberta-base | gpt-4.1-mini |
+|------------------------|----------------------|----------------|-----------------------|------------------|--------------|
+| Accuracy               | 76.1%                | 94.6%          | 94.3%                 | 97.9%            | 87.8%        |
+| Macro-F1               | 0.727                | 0.935          | 0.933                 | 0.972            | 0.835        |
+| ECE                    | 0.200                | 0.017          | 0.039                 | 0.006            | 0.102        |
+| p50 / p95 latency      | 2,006 / 2,242 ms     | 2,688 / 3,166 ms | 2,908 / 3,333 ms    | 299 / 419 ms     | 640 / 947 ms |
+| Throughput             | 15.7 docs/s          | 11.8 docs/s    | 10.9 docs/s           | 199.7 docs/s     | 45.9 docs/s  |
+| **Cost per 1,000 docs**| **US$0.0139**        | **US$0.0186**  | **US$0.0200**         | **US$0.0013**    | **US$0.3425** |
+| Cost basis             | wall time × L4 + 1 core | same        | same                  | batched L4 seconds + 4 cores | tokens × list price |
+| Break-even utilization | 4.1%                 | 5.4%           | 5.8%                  | 0.4%             | -            |
 
 - **Latency is not like for like.** The LLMs had 32 requests in flight; the encoder took one document
   per call. All three include the network round trip from a laptop.
+- **`qwen` was measured with FP8 quantization, the fine-tuned rows without it** (BF16 base weights plus a
+  LoRA adapter, so that one server can serve all three). Re-running `qwen` on the BF16 server gave p50
+  2.52 s instead of 1.87 s on the golden set. The adapters add about 10% latency on top of that.
 - **Self-hosted costs assume a busy container.** Break-even utilization is the share of time it must be
   working to beat the API: for Qwen, about 2.5 minutes per hour. Idle time is billed too.
 - Prices were checked on 14 December 2026 and are in [`serving/cost_analysis.py`](serving/cost_analysis.py).
@@ -71,12 +90,31 @@ trained on only 5,000 documents, LightGBM reaches 85.9% on the 1,000-document sa
 above zero-shot Qwen and 2 below gpt-4.1-mini
 ([`baseline/tfidf_lightgbm.ipynb`](baseline/tfidf_lightgbm.ipynb)).
 
+### Fine-tuning Qwen (Phase 3)
+
+- **SFT:** QLoRA (rank 16, all attention and MLP projections) on 6,000 training documents, 100 per
+  class, one epoch, loss on the answer only: 29 minutes on an L4, US$0.52. Validation macro-F1 0.944 on
+  500 held-out training documents ([`training/llm_sft_modal.py`](training/llm_sft_modal.py),
+  [`results/qwen_sft_training.json`](results/qwen_sft_training.json)).
+- **GRPO:** 8 samples per prompt, reward 1 / 0 / -1 for a right label / a wrong label / invalid output,
+  KL to `qwen-sft`, stopped early at step 200 of 300 when validation fell twice, best step 100. US$0.59
+  ([`training/llm_grpo_modal.py`](training/llm_grpo_modal.py),
+  [`results/qwen_grpo_training.json`](results/qwen_grpo_training.json)).
+- **Serving:** both adapters run on the one vLLM server next to the base model. The served labels match
+  training-time decoding on 97.4% (SFT) and 97.6% (GRPO) of 500 documents
+  ([`eval/parity.py`](eval/parity.py)).
+- **Result:** SFT does the work; GRPO adds nothing measurable when the model is already about 95%
+  right. Details and caveats: [`results/finetune.md`](results/finetune.md).
+
 ## Limitations
 
 - Labels are the dataset's own `document_type`, synthetic and not manually reviewed.
 - The golden set has 4 to 7 documents per class, so per-class scores and macro-F1 are coarse.
-- The LLMs are zero-shot (label names only, no examples or descriptions), while the other models learned
-  from the training split. This compares ways of solving the task, not equal-effort models.
+- `qwen` and gpt-4.1-mini are zero-shot (label names only, no examples or descriptions), while the other
+  models learned from the training split: the encoder and the classical models from all of it, the
+  fine-tuned Qwen from 6,000 of its 45,311 documents. This compares ways of solving the task, not
+  equal-effort models.
+- The GRPO result is one run (seed 0, one learning rate, at most 1,200 prompts seen).
 - LLM confidence comes from the label tokens' log-probabilities; the two servers may not compute them
   the same way.
 
@@ -111,6 +149,8 @@ money. Serving and the LLM client are described in [`serving/README.md`](serving
 uv run modal deploy serving/serve_vllm.py        # Qwen server (GPU billed while up)
 uv run modal run --detach training/encoder_modal.py::main   # train the encoder
 uv run modal deploy training/encoder_serve.py    # encoder inference (one warm L4)
+uv run modal run --detach training/llm_sft_modal.py::main    # QLoRA SFT of Qwen (adapter qwen-sft)
+uv run modal run --detach training/llm_grpo_modal.py::main   # GRPO on top (adapter qwen-grpo)
 uv run eval/predict.py --model encoder --n 20    # or qwen, openai, lgbm, logreg
 uv run modal app stop doc-router-vllm            # stop what you deployed
 uv run modal app stop doc-router-encoder
@@ -121,7 +161,7 @@ uv run modal app stop doc-router-encoder
 | Folder      | Contents                                                        |
 |-------------|-----------------------------------------------------------------|
 | `serving/`  | vLLM app, LLM client, cost analysis                             |
-| `training/` | encoder fine-tuning and serving                                 |
+| `training/` | encoder and Qwen (SFT, GRPO) fine-tuning, encoder serving       |
 | `eval/`     | golden set, predictors, metrics, leaderboard, CI check, Inspect |
 | `data/`     | the frozen golden set                                           |
 | `results/`  | committed summaries and figures                                 |
