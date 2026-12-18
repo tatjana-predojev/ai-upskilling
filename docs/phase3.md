@@ -116,6 +116,22 @@ Unsloth, with vLLM generation on the same L4.
 - Log the mean reward, the reward standard deviation within groups (near 0 means nothing to learn),
   the KL and the validation macro-F1 to `results/qwen_grpo_training.json`.
 
+Decisions made when building the app (`training/llm_grpo_modal.py`, app `doc-router-qwen-grpo`):
+
+- Reference model. A PEFT model uses "adapter off" as the KL reference, so continuing to train the SFT
+  adapter would anchor GRPO to zero-shot Qwen. The app loads `qwen-sft/merged` (BF16) and trains a new
+  rank-16 LoRA on it; the reference is then `qwen-sft`. The merged model must reproduce the SFT
+  validation macro-F1 at step 0 (within 0.03) or the run stops.
+- Serving. The new LoRA is stacked onto the SFT adapter (`stack_lora`, exact: W + B1 A1 + B2 A2) into
+  one rank-32 adapter at `qwen-grpo/adapter`. Step 3's method then works, with `MAX_LORA_RANK = 32`.
+- Image. vLLM 0.15.1 (Unsloth's Qwen3 GRPO notebook) needs torch 2.9.1, so GRPO has its own image
+  (`grpo_image`); the SFT image keeps torch 2.14.1. Generation is vLLM inside the training process.
+- Batch: 8 generations per prompt, 4 prompts per step, so 300 steps see 1,200 of the 2,000 prompts.
+  Learning rate 2e-5 (not in the spec). The model must write valid JSON without the schema during
+  training, the same as in the SFT validation; the schema is applied only when serving.
+- The adapter with the best validation macro-F1 is kept (step 0 included, so GRPO can't end below
+  `qwen-sft` on validation).
+
 Serve it as `qwen-grpo` (Step 3's method) and score it like `qwen-sft`.
 
 Done when: `qwen-grpo` is on both tables, a training run costs under US$3, and `results/finetune.md`

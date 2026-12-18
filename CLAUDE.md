@@ -49,6 +49,7 @@ summary of results, so keep it accurate.
   warm batch-inference app `encoder_serve.py` (`modal deploy`, app `doc-router-encoder`), shared
   `modal_env.py` and pure helpers `common.py`. `training/llm_data.py`: SFT examples, per-class sample
   and split for the Qwen fine-tuning (`uv run --group llm training/llm_data.py --k 100 --stats`).
+  `llm_sft_modal.py` (QLoRA SFT) and `llm_grpo_modal.py` (GRPO, own vLLM image) run on Modal; `llm_env.py` is their shared image.
 - Phase specs: `docs/phase1.md` (model serving, done), `docs/phase2.md` (evaluation harness, done). Phase 3 (fine-tuning) specs:
   `docs/phase3.md`. New code goes in `eval/`, `training/`,
   `data/`, `tests/`.
