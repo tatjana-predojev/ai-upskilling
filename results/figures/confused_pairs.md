@@ -30,6 +30,21 @@
 | Regulatory Filing | Compliance Certificate | 1 |
 | Tax Return | Corporate Tax Return | 1 |
 
+## Qwen3-4B + LoRA (SFT + GRPO)
+
+| True | Predicted | Docs |
+| --- | --- | --- |
+| Loan Application | Credit Application | 2 |
+| Annual Report | Financial Statement | 1 |
+| BAI Format | Bank Statement | 1 |
+| Bank Statement | Credit Card Statement | 1 |
+| Compliance Certificate | Financial Disclosure Statement | 1 |
+| Employment Contract | Customer Agreement | 1 |
+| Financial Disclosure Statement | Cryptocurrency Transaction Report | 1 |
+| Loan Agreement | Real Estate Loan Agreement | 1 |
+| Policyholder's Report | Insurance Policy | 1 |
+| Regulatory Filing | Audit Report | 1 |
+
 ## xlm-roberta-base (fine-tuned)
 
 | True | Predicted | Docs |

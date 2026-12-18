@@ -169,7 +169,9 @@ def leaderboard(preds: dict[str, list[dict]], labels: list[str], version: str) -
         "like for like with `qwen`'s. Re-running `qwen` on the BF16 + LoRA server (2026-12-17, 300 golden "
         "documents, not cached): p50 2.52 s instead of 1.87 s, p95 3.31 s instead of 2.46 s, accuracy "
         "71.7% instead of 72.7%. On that server the adapter itself costs about 10% more latency and "
-        "8% fewer documents per second than the base model.",
+        "8% fewer documents per second than the base model. `qwen-sft` was measured with the server's max LoRA "
+        "rank at 16; `qwen-grpo` (a rank-32 adapter, SFT and GRPO LoRAs stacked) with it at 32, so their "
+        "latencies are not strictly like for like.",
         "",
         "## Details",
         "",
