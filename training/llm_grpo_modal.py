@@ -130,7 +130,8 @@ def train(run: str = DEFAULT_RUN, smoke: bool = False) -> dict:
     # ---- run directory: resume only a run with identical settings
     config = dict(hp, smoke=smoke, base=BASE_MODEL, sft=SFT_RUN, data=f"{DATASET}:train", labels=labels)
     run_dir = Path(MODELS_DIR) / run
-    if (run_dir / "config_id").exists() and (run_dir / "config_id").read_text() == config_id(config):
+    if not smoke and (run_dir / "config_id").exists() \
+            and (run_dir / "config_id").read_text() == config_id(config):  # a smoke run is always fresh
         resume = get_last_checkpoint(str(run_dir))
     else:
         shutil.rmtree(run_dir, ignore_errors=True)
