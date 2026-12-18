@@ -12,7 +12,7 @@ import json
 import random
 import statistics
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from serving.client_classifier import messages
@@ -100,6 +100,72 @@ def validation_metrics(gold: list[str], answers: list[str], labels: list[str]) -
     return dict(n=len(gold), accuracy=sum(g == p for g, p in zip(gold, preds)) / len(gold),
                 macro_f1=macro_f1(gold, shown, labels),
                 invalid_share=sum(p is None for p in preds) / len(gold))
+
+
+REWARD_CORRECT, REWARD_WRONG, REWARD_INVALID = 1.0, 0.0, -1.0  # docs/phase3.md, step 4
+
+
+def reward(text: str, gold: str, labels: list[str]) -> float:
+    """GRPO reward of one completion: 1 for the right label, 0 for a valid wrong one, -1 if invalid.
+
+    Invalid means not JSON, no `label` key, or a label outside the list (`parse_answer` is the same
+    rule the harness applies), so a model can't get 0 by producing garbage.
+    """
+    label = parse_answer(text, labels)
+    if label is None:
+        return REWARD_INVALID
+    return REWARD_CORRECT if label == gold else REWARD_WRONG
+
+
+def top_confused_pairs(gold: list[str], pred: list[str | None], n: int = 5) -> list[tuple[str, str]]:
+    """The `n` most confused class pairs, each as a sorted (a, b) tuple, most errors first.
+
+    A pair counts errors in both directions. Invalid predictions (None) are not a pair. Ties are
+    broken alphabetically so the result is deterministic.
+    """
+    counts: Counter[tuple[str, str]] = Counter()
+    for g, p in zip(gold, pred, strict=True):
+        if p is not None and p != g:
+            counts[(min(g, p), max(g, p))] += 1
+    return [pair for pair, _ in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:n]]
+
+
+def _round_robin(by_class: dict[str, list[int]], classes: list[str], count: int, seed: int) -> list[int]:
+    """Up to `count` positions, one class at a time in turn, each class shuffled on its own."""
+    queues = []
+    for label in classes:
+        queue = list(by_class.get(label, []))
+        random.Random(f"{seed}:grpo:{label}").shuffle(queue)
+        queues.append(queue)
+    picked: list[int] = []
+    while len(picked) < count and any(queues):
+        for queue in queues:
+            if queue and len(picked) < count:
+                picked.append(queue.pop())
+    return picked
+
+
+def grpo_prompt_positions(labels: list[str], train: list[int], used: list[int],
+                          pairs: list[tuple[str, str]], n: int = 2000, max_share: float = 0.5,
+                          seed: int = SEED) -> list[int]:
+    """Sorted positions of `n` GRPO prompts: train documents the SFT run did not use.
+
+    `labels[pos]` is the class of position `pos`; `train` are the training positions and `used` the
+    ones in the SFT sample. Documents of the classes in `pairs` make up `max_share` of the prompts
+    (at most; fewer if those classes run out) and are spread evenly over those classes. The rest is
+    spread evenly over the other classes. No position repeats, so "oversampling" means more
+    different documents of the confused classes, not copies.
+    """
+    spent = set(used)
+    by_class: dict[str, list[int]] = defaultdict(list)
+    for pos in train:
+        if pos not in spent:
+            by_class[labels[pos]].append(pos)
+    confused = sorted({c for pair in pairs for c in pair})
+    others = sorted(set(by_class) - set(confused))
+    over = _round_robin(by_class, confused, int(n * max_share), seed)
+    rest = _round_robin(by_class, others, n - len(over), seed)
+    return sorted(over + rest)
 
 
 def split_positions(texts: list[str], types: list[str], golden_texts: list[str],

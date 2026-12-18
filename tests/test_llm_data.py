@@ -5,8 +5,9 @@ from serving.client_classifier import messages
 from training.common import split_train_val
 import pytest
 
-from training.llm_data import (IGNORE, answer, parse_answer, per_class_sample, sft_example,
-                               split_positions, tokenize_example, validation_metrics)
+from training.llm_data import (IGNORE, answer, grpo_prompt_positions, parse_answer, per_class_sample,
+                               reward, sft_example, split_positions, tokenize_example,
+                               top_confused_pairs, validation_metrics)
 from tests.test_training_common import doc
 
 LABELS = ["CSV", "MT940", "Naïve Café"]
@@ -117,3 +118,58 @@ def test_validation_metrics_count_invalid_answers_as_wrong():
     m = validation_metrics(gold, answers, LABELS)
     assert m["n"] == 4 and m["accuracy"] == 0.5 and m["invalid_share"] == 0.25
     assert 0 < m["macro_f1"] < 0.5  # the unused third label contributes an F1 of 0
+
+
+def test_reward_is_1_for_the_label_0_for_a_wrong_one_and_minus_1_for_invalid():
+    assert reward(answer("MT940"), "MT940", LABELS) == 1.0
+    assert reward('{"label":"MT940"}', "MT940", LABELS) == 1.0  # either whitespace form
+    assert reward(answer("CSV"), "MT940", LABELS) == 0.0
+    for bad in ["not json", "{}", '{"label": "Invoice"}', '{"label": 3}', '{ "label": "MT940"', ""]:
+        assert reward(bad, "MT940", LABELS) == -1.0
+
+
+def test_top_confused_pairs_counts_both_directions_and_skips_invalid():
+    gold = ["a", "b", "a", "c", "a", "b"]
+    pred = ["b", "a", "c", "a", None, "b"]
+    # a/b: 2 errors (a->b, b->a); a/c: 2 errors (a->c, c->a); the None and the correct b are ignored
+    assert top_confused_pairs(gold, pred) == [("a", "b"), ("a", "c")]  # tie broken alphabetically
+    assert top_confused_pairs(gold, pred, n=1) == [("a", "b")]
+    assert top_confused_pairs(["a"], ["a"]) == []
+
+
+GRPO_LABELS = [c for c in "abcdefghij" for _ in range(50)]  # 10 classes x 50 positions
+
+
+def test_grpo_prompts_skip_used_positions_and_do_not_repeat():
+    used = per_class_sample(GRPO_LABELS, 10)
+    got = grpo_prompt_positions(GRPO_LABELS, list(range(500)), used, [("a", "b")], n=100)
+    assert len(got) == len(set(got)) == 100
+    assert not set(got) & set(used)
+    assert got == sorted(got)
+
+
+def test_grpo_prompts_cap_the_confused_classes_at_max_share():
+    got = grpo_prompt_positions(GRPO_LABELS, list(range(500)), [], [("a", "b")], n=100, max_share=0.5)
+    shares = Counter(GRPO_LABELS[i] for i in got)
+    assert shares["a"] + shares["b"] == 50  # exactly the cap, split evenly
+    assert shares["a"] == shares["b"] == 25
+    assert all(shares[c] > 0 for c in "cdefghij")  # the others are all there too
+
+
+def test_grpo_prompts_fall_back_when_the_confused_classes_run_out():
+    # only 40 unused documents per class, so 2 classes give at most 80 of the 50% = 100 asked for
+    used = [i for i in range(500) if i % 50 < 10]
+    got = grpo_prompt_positions(GRPO_LABELS, list(range(500)), used, [("a", "b")], n=200)
+    assert len(got) == 200
+    assert sum(GRPO_LABELS[i] in "ab" for i in got) == 80
+
+
+def test_grpo_prompts_are_deterministic_and_seeded():
+    args = (GRPO_LABELS, list(range(500)), [], [("c", "d")])
+    assert grpo_prompt_positions(*args, n=60) == grpo_prompt_positions(*args, n=60)
+    assert grpo_prompt_positions(*args, n=60) != grpo_prompt_positions(*args, n=60, seed=1)
+
+
+def test_grpo_prompts_without_pairs_are_balanced_over_all_classes():
+    got = grpo_prompt_positions(GRPO_LABELS, list(range(500)), [], [], n=100)
+    assert Counter(Counter(GRPO_LABELS[i] for i in got).values()) == {10: 10}
