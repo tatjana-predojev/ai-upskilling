@@ -117,6 +117,54 @@ def reward(text: str, gold: str, labels: list[str]) -> float:
     return REWARD_CORRECT if label == gold else REWARD_WRONG
 
 
+def stopped_early(f1s: list[float]) -> bool:
+    """Validation macro-F1 fell at two checks in a row (docs/phase3.md, step 4)."""
+    return len(f1s) >= 3 and f1s[-1] < f1s[-2] < f1s[-3]
+
+
+def completion_text(completion) -> str:
+    """The text of one GRPO completion, as TRL passes it to a reward function.
+
+    TRL gives a chat completion as `[{"role": "assistant", "content": ...}]`. vLLM is asked to keep
+    the stop string so the model is rewarded for ending its answer, so a trailing `<|im_end|>` is
+    cut off here; otherwise every answer would be invalid JSON.
+    """
+    text = completion[0]["content"] if isinstance(completion, list) else completion
+    return text.removesuffix("<|im_end|>").strip()
+
+
+def stack_lora(first: dict, second: dict) -> dict:
+    """One LoRA adapter that adds `first` and `second`: the tensors are stacked, so the rank is r1 + r2.
+
+    Values are numpy arrays under PEFT's names. `lora_A` is (r, in) and is stacked along rows,
+    `lora_B` is (out, r) and is stacked along columns, so B @ A is B1 @ A1 + B2 @ A2 exactly. The
+    two adapters must have the same alpha / r, because the scale is shared (see `stack_lora_config`).
+    """
+    import numpy as np
+
+    if first.keys() != second.keys():
+        raise ValueError("the two adapters have different tensors")
+    out = {}
+    for key, a in first.items():
+        b = second[key]
+        if ".lora_A." in key:
+            out[key] = np.concatenate([a, b], axis=0)
+        elif ".lora_B." in key:
+            out[key] = np.concatenate([a, b], axis=1)
+        else:
+            raise ValueError(f"not a LoRA tensor: {key}")
+    return out
+
+
+def stack_lora_config(first: dict, second: dict) -> dict:
+    """The adapter_config.json of `stack_lora`: r and alpha add up, so alpha / r is unchanged."""
+    if first["lora_alpha"] * second["r"] != second["lora_alpha"] * first["r"]:
+        raise ValueError("the adapters must have the same alpha / r to be stacked")
+    if first["target_modules"] != second["target_modules"]:
+        raise ValueError("the adapters must target the same modules")
+    return dict(first, r=first["r"] + second["r"], lora_alpha=first["lora_alpha"] + second["lora_alpha"])
+
+
 def top_confused_pairs(gold: list[str], pred: list[str | None], n: int = 5) -> list[tuple[str, str]]:
     """The `n` most confused class pairs, each as a sorted (a, b) tuple, most errors first.
 

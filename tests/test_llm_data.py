@@ -5,9 +5,10 @@ from serving.client_classifier import messages
 from training.common import split_train_val
 import pytest
 
-from training.llm_data import (IGNORE, answer, grpo_prompt_positions, parse_answer, per_class_sample,
-                               reward, sft_example, split_positions, tokenize_example,
-                               top_confused_pairs, validation_metrics)
+from training.llm_data import (IGNORE, answer, completion_text, grpo_prompt_positions, parse_answer, per_class_sample,
+                               reward, sft_example, split_positions, stack_lora,
+                               stack_lora_config, stopped_early, tokenize_example, top_confused_pairs,
+                               validation_metrics)
 from tests.test_training_common import doc
 
 LABELS = ["CSV", "MT940", "Naïve Café"]
@@ -173,3 +174,52 @@ def test_grpo_prompts_are_deterministic_and_seeded():
 def test_grpo_prompts_without_pairs_are_balanced_over_all_classes():
     got = grpo_prompt_positions(GRPO_LABELS, list(range(500)), [], [], n=100)
     assert Counter(Counter(GRPO_LABELS[i] for i in got).values()) == {10: 10}
+
+
+def test_completion_text_takes_the_chat_content_and_drops_the_stop_string():
+    chat = [{"role": "assistant", "content": '{ "label": "MT940" }<|im_end|>'}]
+    assert completion_text(chat) == '{ "label": "MT940" }'
+    assert completion_text('{ "label": "CSV" }') == '{ "label": "CSV" }'
+    assert reward(completion_text(chat), "MT940", LABELS) == 1.0  # the raw text would be -1
+
+
+def _lora(rng, r, d_in=6, d_out=4):
+    key = "base_model.model.model.layers.0.self_attn.q_proj.lora_{}.weight"
+    return {key.format("A"): rng.normal(size=(r, d_in)), key.format("B"): rng.normal(size=(d_out, r))}
+
+
+def test_stack_lora_adds_the_two_weight_updates_exactly():
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    one, two = _lora(rng, 3), _lora(rng, 2)
+    both = stack_lora(one, two)
+    delta = lambda t: t[[k for k in t if "lora_B" in k][0]] @ t[[k for k in t if "lora_A" in k][0]]  # noqa: E731
+    assert [t.shape for t in both.values()] == [(5, 6), (4, 5)]
+    assert np.allclose(delta(both), delta(one) + delta(two))
+
+
+def test_stack_lora_refuses_mismatched_or_foreign_tensors():
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    with pytest.raises(ValueError):
+        stack_lora(_lora(rng, 2), {"other.lora_A.weight": np.zeros((2, 6))})
+    with pytest.raises(ValueError):
+        stack_lora({"w.bias": np.zeros(2)}, {"w.bias": np.zeros(2)})
+
+
+def test_stack_lora_config_adds_rank_and_alpha_and_needs_the_same_scale():
+    cfg = dict(r=16, lora_alpha=32, target_modules=["q_proj"], base_model_name_or_path="x")
+    assert stack_lora_config(cfg, cfg) == dict(cfg, r=32, lora_alpha=64)
+    with pytest.raises(ValueError):
+        stack_lora_config(cfg, dict(cfg, lora_alpha=16))
+    with pytest.raises(ValueError):
+        stack_lora_config(cfg, dict(cfg, target_modules=["k_proj"]))
+
+
+def test_stopped_early_needs_two_drops_in_a_row():
+    assert not stopped_early([0.9, 0.8])  # one check is not a trend
+    assert not stopped_early([0.9, 0.8, 0.85])  # fell once, then recovered
+    assert not stopped_early([0.9, 0.9, 0.9])  # equal is not a drop
+    assert stopped_early([0.9, 0.95, 0.9, 0.85])
