@@ -216,6 +216,8 @@ def test_stack_lora_config_adds_rank_and_alpha_and_needs_the_same_scale():
         stack_lora_config(cfg, dict(cfg, lora_alpha=16))
     with pytest.raises(ValueError):
         stack_lora_config(cfg, dict(cfg, target_modules=["k_proj"]))
+    two = dict(cfg, target_modules=["q_proj", "k_proj"])  # PEFT writes the modules in set order
+    assert stack_lora_config(two, dict(two, target_modules=["k_proj", "q_proj"]))["r"] == 32
 
 
 def test_stopped_early_needs_two_drops_in_a_row():

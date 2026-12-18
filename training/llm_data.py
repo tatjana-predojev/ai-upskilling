@@ -160,7 +160,7 @@ def stack_lora_config(first: dict, second: dict) -> dict:
     """The adapter_config.json of `stack_lora`: r and alpha add up, so alpha / r is unchanged."""
     if first["lora_alpha"] * second["r"] != second["lora_alpha"] * first["r"]:
         raise ValueError("the adapters must have the same alpha / r to be stacked")
-    if first["target_modules"] != second["target_modules"]:
+    if set(first["target_modules"]) != set(second["target_modules"]):  # PEFT saves them in set order
         raise ValueError("the adapters must target the same modules")
     return dict(first, r=first["r"] + second["r"], lora_alpha=first["lora_alpha"] + second["lora_alpha"])
 

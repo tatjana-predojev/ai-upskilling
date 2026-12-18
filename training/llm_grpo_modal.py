@@ -156,7 +156,8 @@ def train(run: str = DEFAULT_RUN, smoke: bool = False) -> dict:
     val_prompts = [tok.apply_chat_template(messages(texts[i], labels), add_generation_prompt=True,
                                            tokenize=False) for i in val_pos]
     val_gold = [types[i] for i in val_pos]
-    greedy = SamplingParams(temperature=0.0, max_tokens=MAX_COMPLETION_LENGTH, stop=[tok.eos_token])
+    greedy = SamplingParams(temperature=0.0, max_tokens=MAX_COMPLETION_LENGTH, stop=[tok.eos_token],
+                            logprobs=0)  # the sampled token's logprob shows whether the LoRA reaches vLLM
     scratch = run_dir / "lora-now"
 
     def validate(step: int) -> dict:
@@ -164,7 +165,9 @@ def train(run: str = DEFAULT_RUN, smoke: bool = False) -> dict:
         lora = model.load_lora(str(scratch))
         outs = model.fast_generate(val_prompts, sampling_params=greedy, lora_request=lora)
         answers = [o.outputs[0].text for o in outs]
-        metrics = dict(validation_metrics(val_gold, answers, labels), step=step)
+        logps = [lp[t].logprob for o in outs for t, lp in zip(o.outputs[0].token_ids, o.outputs[0].logprobs)]
+        metrics = dict(validation_metrics(val_gold, answers, labels), step=step,
+                       mean_logprob=float(np.mean(logps)))
         if metrics["macro_f1"] > state["best_f1"]:
             state.update(best_f1=metrics["macro_f1"], best_step=step)
             shutil.rmtree(run_dir / "grpo_adapter", ignore_errors=True)
