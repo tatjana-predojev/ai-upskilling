@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import math
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,8 +12,8 @@ import litellm
 import modal
 
 from eval.classical import MODEL_DIR
-from serving.client_classifier import (MODELS, is_self_hosted, messages, response_format,
-                                       wait_until_healthy)
+from serving.client_classifier import (MODELS, is_self_hosted, label_confidence, messages,  # noqa: F401
+                                       response_format, wait_until_healthy)
 
 
 @dataclass
@@ -61,27 +60,6 @@ class ClassicalPredictor:
         best = probs.argmax()
         return Prediction(str(self.classes[self.model.classes_[best]]), float(probs[best]), latency_s,
                           started_at=started_at)
-
-
-def label_confidence(content: str, label: str, tokens: list[tuple[str, float]]) -> float | None:
-    """exp(sum of log-probabilities of the tokens that overlap the label value).
-
-    content is the model's JSON answer and tokens its (text, logprob) pairs. Tokens may continue past
-    the answer (vLLM includes the end-of-turn token). None if they don't match.
-    """
-    if not "".join(t for t, _ in tokens).startswith(content):
-        return None
-    value = json.dumps(label, ensure_ascii=False)[1:-1]
-    start = content.find(value, content.find('"label"') + len('"label"'))
-    if start < 0:
-        return None
-    end = start + len(value)
-    total, pos = 0.0, 0
-    for text, logprob in tokens:
-        if pos < end and pos + len(text) > start:
-            total += logprob
-        pos += len(text)
-    return min(1.0, math.exp(total))
 
 
 class LLMPredictor:

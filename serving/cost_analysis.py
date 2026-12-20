@@ -29,7 +29,15 @@ MODAL_MEM_GIB_PER_S = 0.00000222
 
 # Physical cores billed for the encoder container; keep equal to CPU_CORES in training/modal_env.py.
 ENCODER_CPU_CORES = 4.0
+# The router container (router/serve_modal.py, CPU only); keep equal to CPU_CORES and MEMORY_MIB there.
+ROUTER_CPU_CORES = 4.0
+ROUTER_MEM_GIB = 8.0
 ENCODER_TRAINING = Path("results/encoder_training.json")
+
+
+def router_per_s() -> float:
+    """USD per second the router container is busy (CPU and memory, no GPU)."""
+    return ROUTER_CPU_CORES * MODAL_CPU_CORE_PER_S + ROUTER_MEM_GIB * MODAL_MEM_GIB_PER_S
 
 
 def load(path: Path) -> list[dict]:
