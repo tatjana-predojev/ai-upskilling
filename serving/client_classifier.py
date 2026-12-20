@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import math
 import os
 import statistics
 import time
@@ -75,6 +76,27 @@ def messages(doc: str, labels: list[str]) -> list[dict]:
     system = ("Classify the financial document into exactly one of these types.\n"
               + "\n".join(labels))
     return [{"role": "system", "content": system}, {"role": "user", "content": doc[:12000]}]
+
+
+def label_confidence(content: str, label: str, tokens: list[tuple[str, float]]) -> float | None:
+    """exp(sum of log-probabilities of the tokens that overlap the label value).
+
+    content is the model's JSON answer and tokens its (text, logprob) pairs. Tokens may continue past
+    the answer (vLLM includes the end-of-turn token). None if they don't match.
+    """
+    if not "".join(t for t, _ in tokens).startswith(content):
+        return None
+    value = json.dumps(label, ensure_ascii=False)[1:-1]
+    start = content.find(value, content.find('"label"') + len('"label"'))
+    if start < 0:
+        return None
+    end = start + len(value)
+    total, pos = 0.0, 0
+    for text, logprob in tokens:
+        if pos < end and pos + len(text) > start:
+            total += logprob
+        pos += len(text)
+    return min(1.0, math.exp(total))
 
 
 async def classify(idx: int, doc: str, gold: str, labels: list[str], which: str) -> dict:
