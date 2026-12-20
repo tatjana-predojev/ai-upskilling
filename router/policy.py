@@ -15,6 +15,13 @@ ESCALATE = "escalate"  # ask the LLM
 ROUTE_LLM = "route_llm"  # the LLM is confident
 ABSTAIN = "abstain"  # send to human review
 
+# Operating point chosen in Phase 4 step 1 (results/cascade.md): the cheapest point on the 1,000-document
+# sample with at least 99% auto-routed accuracy and at most 5% abstention, escalating to `qwen-sft`.
+# It reaches 97.3% on the golden set, so treat it as a starting point to re-tune in step 2.
+T_ENCODER = 0.9
+T_LLM = 0.9
+TRUST_AGREEMENT = False
+
 
 @dataclass(frozen=True)
 class Pred:
@@ -28,8 +35,8 @@ class Decision:
     label: str | None  # None when abstaining or escalating
 
 
-def decide(encoder: Pred, llm: Pred | None = None, t_encoder: float = 0.99, t_llm: float = 0.9,
-           trust_agreement: bool = True) -> Decision:
+def decide(encoder: Pred, llm: Pred | None = None, t_encoder: float = T_ENCODER,
+           t_llm: float = T_LLM, trust_agreement: bool = TRUST_AGREEMENT) -> Decision:
     """Decide what to do with a document.
 
     Without an LLM answer: `route` if the encoder confidence is at least `t_encoder`, else `escalate`.

@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from router.policy import ABSTAIN, ESCALATE, QUEUES, ROUTE, ROUTE_LLM, Pred, decide, queue_for
+from router.policy import (ABSTAIN, ESCALATE, QUEUES, ROUTE, ROUTE_LLM, T_ENCODER, T_LLM, TRUST_AGREEMENT,
+                           Pred, decide, queue_for)
 
 ENC_HIGH, ENC_LOW = Pred("Email", 0.99), Pred("Email", 0.6)
 
@@ -58,3 +59,10 @@ def test_queue_map_matches_golden_labels():
 def test_unknown_label_raises():
     with pytest.raises(KeyError):
         queue_for("Not a document type")
+
+
+def test_defaults_are_the_chosen_operating_point():
+    assert (T_ENCODER, T_LLM, TRUST_AGREEMENT) == (0.9, 0.9, False)
+    assert decide(Pred("Email", 0.9)).route == ROUTE
+    assert decide(Pred("Email", 0.89)).route == ESCALATE
+    assert decide(Pred("Email", 0.5), Pred("Email", 0.89)).route == ABSTAIN
