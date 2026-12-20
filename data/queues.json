@@ -1,0 +1,11 @@
+{
+  "payments_statements": ["Bank Statement", "BAI Format", "MT940", "SWIFT Message", "Payment Confirmation", "Transaction Confirmation", "Bill of Lading", "EDI", "CSV"],
+  "lending": ["Loan Agreement", "Loan Application", "Credit Application", "Mortgage Contract", "Mortgage Amortization Schedule", "Real Estate Loan Agreement", "Financial Aid Application"],
+  "cards": ["Credit Card Application", "Credit Card Statement"],
+  "insurance_pensions": ["Insurance Claim Form", "Health Insurance Claim Form", "Insurance Policy", "Policyholder's Report", "Pension Plan Agreement"],
+  "tax": ["Tax Return", "Corporate Tax Return", "Tax Assessment Notice"],
+  "trading_markets": ["Trade Confirmation", "FIX Protocol", "FpML", "ISDA Definition", "Investment Prospectus", "Securities Prospectus", "Product Disclosure Statement", "Cryptocurrency Transaction Report", "Currency Exchange Rate Sheet", "Financial Data Feed"],
+  "compliance_legal": ["Audit Report", "Compliance Certificate", "Corporate Governance Guidelines", "Dispute Resolution Policy", "Financial Regulatory Compliance Report", "Regulatory Compliance Guide", "Regulatory Filing", "Privacy Policy", "Customer Agreement", "Employment Contract", "Shareholder Agreement", "Supply Chain Management Agreement", "Safety Data Sheet", "Financial Disclosure Statement"],
+  "corporate_reporting": ["Annual Report", "Business Plan", "Financial Forecast", "Financial Risk Assessment", "Financial Statement", "XBRL"],
+  "support_correspondence": ["Email", "Customer support conversational log", "IT support ticket", "Renewal Reminder"]
+}
