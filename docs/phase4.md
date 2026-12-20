@@ -16,7 +16,7 @@ the end of each session.
 
 Work one step per session: read the step, propose a plan, wait for approval, implement, then run the
 "done when" checks. Ask before any `modal deploy`/`run`, any OpenAI call beyond a `--n 5` smoke test,
-and anything that creates cloud resources.
+and anything that creates cloud resources (Step 7 creates none).
 
 ## Decisions for this phase (ask before changing)
 
@@ -196,22 +196,16 @@ The service stays on Modal. This step shows the same design as infrastructure-as
   same app for Lambda (via an adapter such as Mangum, or the Lambda Web Adapter).
 - `.gitignore` covers `*.tfstate*`, `.terraform/` and `*.tfvars`.
 
-Do it in three levels, and stop at any of them:
+Scope: no AWS account. Nothing is applied; the code is checked offline and in CI:
 
-- **A, no AWS account:** `terraform init -backend=false`, `terraform fmt -check`, `terraform
-  validate`, plus `tflint` and a config scan (`trivy config` or `checkov`). Add these to a GitHub
-  Actions job, `.github/workflows/infra.yml`, that runs on changes under `infra/`. None of this needs
-  credentials.
-  Done when: the job is green, and a deliberately broken resource turns it red.
-- **B, LocalStack (needs a free LocalStack account and auth token, Tatjana's step):** `tflocal apply` against
-  LocalStack on the laptop. Check which services the free plan emulates; if Lambda container images
-  or function URLs aren't covered, apply only the parts that are and say which.
-  Done when: `apply` and `destroy` both succeed locally, and the covered resources are listed in
-  `infra/terraform/README.md`.
-- **C, a real AWS account (Tatjana creates it and applies; the agent never does):** first a budget
-  alarm, then `terraform apply`, a smoke test of 20 golden documents through the function URL, and
-  `terraform destroy` in the same session.
-  Done when: the smoke-test output and the cost of the session are in `infra/terraform/README.md`.
+- `terraform init -backend=false`, `terraform fmt -check` and `terraform validate`, plus `tflint` and
+  a config scan (`trivy config` or `checkov`).
+- A GitHub Actions job, `.github/workflows/infra.yml`, runs these on changes under `infra/`. None of
+  it needs credentials.
+- `infra/terraform/README.md` describes the resources and what an apply would need: an account, a
+  budget alarm, and the secret value set outside Terraform.
+
+Done when: the job is green, and a deliberately broken resource turns it red.
 
 ## Deliverable
 
