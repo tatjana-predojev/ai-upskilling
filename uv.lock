@@ -48,6 +48,7 @@ analysis = [
     { name = "pandas" },
 ]
 dev = [
+    { name = "fastapi" },
     { name = "pytest" },
 ]
 inspect = [
@@ -81,7 +82,10 @@ analysis = [
     { name = "jupyterlab", specifier = ">=4.6.7" },
     { name = "pandas", specifier = ">=3.1.2" },
 ]
-dev = [{ name = "pytest", specifier = ">=9.2.0" }]
+dev = [
+    { name = "fastapi", specifier = ">=0.168.1" },
+    { name = "pytest", specifier = ">=9.2.0" },
+]
 inspect = [{ name = "inspect-ai", specifier = ">=0.3.297" }]
 llm = [{ name = "transformers", specifier = ">=5.27.1" }]
 router = [

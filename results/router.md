@@ -24,7 +24,7 @@ the network.
 | 1 | 440 | 596 | 300 / 459 | 0.0216 | 291 / 2 / 7 |
 | 8 | 2,920 | 3,995 | 2,774 / 3,851 | 0.0271 | 291 / 2 / 7 |
 
-- **CPU fallback not needed.** p95 at concurrency 1 is 0.60 s, under the 1 s limit, so the encoder stays on CPU.
+- **GPU fallback not needed.** p95 at concurrency 1 is 0.60 s, under the 1 s limit, so the encoder stays on CPU.
 - **Concurrency 8 is slow because of queueing, not slow inference.** The container runs one encoder forward
   pass at a time (about 0.3 s), so 8 in flight wait for each other (p50 about 8 x 0.35 s). Throughput is the same
   roughly 3 documents per second. More containers (`max_containers`) or batching would fix it; neither is done.
