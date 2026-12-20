@@ -29,10 +29,11 @@ COMMIT_EVERY_S = 2.0
 app = modal.App("doc-router-api")
 image = (
     modal.Image.debian_slim(python_version="3.12")
-    # CPU build of torch, and the transformers version the encoder was trained with
-    .uv_pip_install("torch==2.9.1", "transformers==4.57.6", index_url="https://download.pytorch.org/whl/cpu",
-                    extra_index_url="https://pypi.org/simple")
-    .uv_pip_install("fastapi", "litellm", "httpx", "python-dotenv", "datasets", "numpy")
+    # One install, so litellm cannot pull a newer tokenizers than transformers 4.57.6 accepts (<= 0.23.0).
+    # CPU build of torch, and the transformers version the encoder was trained with.
+    .uv_pip_install("torch==2.9.1", "transformers==4.57.6", "tokenizers>=0.22,<0.23", "fastapi", "litellm",
+                    "httpx", "python-dotenv", "datasets", "numpy",
+                    index_url="https://download.pytorch.org/whl/cpu", extra_index_url="https://pypi.org/simple")
     .env({"PYTHONPATH": "/root", "TOKENIZERS_PARALLELISM": "false"})
     .add_local_dir("router", "/root/router", ignore=["__pycache__", "*.pyc"])
     .add_local_dir("serving", "/root/serving", ignore=["__pycache__", "*.pyc"])
