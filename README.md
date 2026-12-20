@@ -106,6 +106,13 @@ above zero-shot Qwen and 2 below gpt-4.1-mini
 - **Result:** SFT does the work; GRPO adds nothing measurable when the model is already about 95%
   right. Details and caveats: [`results/finetune.md`](results/finetune.md).
 
+## Routing service (Phase 4, in progress)
+
+Encoder first, an LLM only when the encoder is unsure, a human review queue when both are. Step 1, the
+cascade policy chosen offline from cached predictions: [`results/cascade.md`](results/cascade.md)
+([`router/policy.py`](router/policy.py), [`eval/cascade.py`](eval/cascade.py)). Spec:
+[`docs/phase4.md`](docs/phase4.md).
+
 ## Limitations
 
 - Labels are the dataset's own `document_type`, synthetic and not manually reviewed.
