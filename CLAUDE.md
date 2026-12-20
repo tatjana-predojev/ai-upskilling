@@ -50,7 +50,9 @@ summary of results, so keep it accurate.
   `modal_env.py` and pure helpers `common.py`. `training/llm_data.py`: SFT examples, per-class sample
   and split for the Qwen fine-tuning (`uv run --group llm training/llm_data.py --k 100 --stats`).
   `llm_sft_modal.py` (QLoRA SFT) and `llm_grpo_modal.py` (GRPO, own vLLM image) run on Modal; `llm_env.py` is their shared image.
-- Phase specs: `docs/phase1.md` (model serving, done), `docs/phase2.md` (evaluation harness, done). `docs/phase3.md` (fine-tuning, done). New code goes in `eval/`, `training/`,
+- Phase specs: `docs/phase1.md` (model serving, done), `docs/phase2.md` (evaluation harness, done),
+  `docs/phase3.md` (fine-tuning, done), `docs/phase4.md` (routing service, observability, guardrails,
+  optional Terraform). New code goes in `eval/`, `training/`, `router/`, `monitoring/`, `infra/`,
   `data/`, `tests/`.
 
 ## Commands
@@ -84,10 +86,13 @@ The Modal URL is set in `VLLM_URL` in `serving/client_classifier.py`.
 ## Rules for the coding agent
 
 - Ask before running anything that costs money or needs the GPU: `modal deploy`/`run`, OpenAI calls
-  beyond a `--n 5` smoke test. Never leave a Modal app running.
+  beyond a `--n 5` smoke test. Never leave a Modal app running. Never create cloud resources
+  (`terraform apply` against AWS); Tatjana does that.
+- Never put document text in logs, traces or committed files outside `data/`: the dataset is full of
+  (synthetic) PII.
 - Hugging Face downloads, the Modal endpoint and the OpenAI API are available only on the developer's
   machine.
-- Before saying a task is done, run its "done when" checks (`docs/phase2.md`, `docs/phase3.md`) and `uv run pytest` if
+- Before saying a task is done, run its "done when" checks (`docs/phase<N>.md`) and `uv run pytest` if
   tests exist.
 - Python 3.12, uv for dependencies (`uv add`, groups for optional extras), type hints, small pure
   functions, `argparse` CLIs runnable with `uv run`.
