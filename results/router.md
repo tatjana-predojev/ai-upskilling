@@ -69,9 +69,7 @@ when escalated; a GenAI `generation` with `gen_ai.request.model`, `gen_ai.usage.
 `gen_ai.usage.output_tokens`, the label, confidence and cost) and `decision` (decision, queue, label). Spans
 carry the id, SHA-256, length, labels, confidences, tokens and costs, and never text, prompts, completions or
 exception messages (failures hold the exception class name); FastAPI's own spans are switched off so these are
-the only ones. Every span also carries the trace name `route`: Langfuse v4's dashboards count spans, and a span
-without the name is listed as `Unknown`. The 204 traces of the replays and my probes, recorded before this was set,
-still show their `encoder`, `llm` and `decision` spans as `Unknown`. Tests check this with an in-memory exporter, including that a planted string from the document
+the only ones. Tests check this with an in-memory exporter, including that a planted string from the document
 appears nowhere in any span. Langfuse is self-hosted on the laptop with Docker Compose
 ([`infra/langfuse/`](../infra/langfuse/README.md), v4.101.0, about 1.7 GB of RAM); the Modal deployment does not
 send traces.
