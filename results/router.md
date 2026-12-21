@@ -84,7 +84,13 @@ model (`qwen-sft`), the tokens (504 to 750 in, 10 to 12 out) and the cost (US$0.
 per-document figure the request log uses). A first replay of the first 100 documents had no escalations at all,
 which is why the replay picks its documents. 308 spans in total, none with an input or output field.
 
-![A trace in Langfuse](figures/langfuse_trace.png)
+An escalated request that the LLM routed, as Langfuse shows it: the span tree
+([`langfuse_trace_spantree.png`](figures/langfuse_trace_spantree.png)) and the timeline
+([`langfuse_trace_timeline.png`](figures/langfuse_trace_timeline.png)). The request took 3.26 s: 0.28 s in the
+`encoder`, 2.98 s in the `llm` generation (cost US$0.000019), and an instant `decision`.
+
+![Span tree of one trace](figures/langfuse_trace_spantree.png)
+![Timeline of the same trace](figures/langfuse_trace_timeline.png)
 
 **What the traces show that the request log doesn't.** The log has one latency per request and the two models'
 answers. A trace splits that time by stage and shows what queued: at concurrency 4 the `encoder` span took a
