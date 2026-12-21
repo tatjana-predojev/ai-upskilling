@@ -36,16 +36,24 @@ def auth_headers(token: str | None) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}", "Modal-Key": key, "Modal-Secret": secret}
 
 
-def load_docs(which: str, n: int) -> list[dict]:
+def uncertain_first(docs: list[dict], confidence: dict[int, float], threshold: float) -> list[dict]:
+    """Documents whose cached encoder confidence is below the threshold first, the rest in their order."""
+    return sorted(docs, key=lambda d: confidence[d["id"]] >= threshold)
+
+
+def load_docs(which: str, n: int, escalating: bool = False) -> list[dict]:
     if which == "golden":
         docs = [json.loads(line) for line in GOLDEN.read_text().splitlines()]
+        if escalating:  # so a small replay contains the documents that will be escalated
+            conf = {r["id"]: r["confidence_calibrated"] for r in load_aligned("encoder", "golden_v1")}
+            docs = uncertain_first(docs, conf, T_ENCODER)
         return [dict(id=str(d["id"]), text=d["text"]) for d in docs[:n]]
     from datasets import load_dataset
     ds = load_dataset("gretelai/synthetic_pii_finance_multilingual", split="test").shuffle(seed=0).select(range(n))
     return [dict(id=str(i), text=t) for i, t in enumerate(ds["generated_text"])]
 
 
-async def send_all(url: str, docs: list[dict], concurrency: int, headers: dict) -> list[dict]:
+async def send_all(url: str, docs: list[dict], concurrency: int, headers: dict, warmup: bool = True) -> list[dict]:
     sem = asyncio.Semaphore(concurrency)
     async with httpx.AsyncClient(base_url=url, headers=headers, timeout=120) as client:
         async def one(d: dict) -> dict:
@@ -58,7 +66,8 @@ async def send_all(url: str, docs: list[dict], concurrency: int, headers: dict) 
                 except httpx.HTTPError as e:
                     return dict(id=d["id"], status=0, wall_s=time.perf_counter() - t0, error=type(e).__name__)
 
-        await one(docs[0])  # untimed warmup (cold start, model load); the same document is sent again below
+        if warmup:
+            await one(docs[0])  # untimed warmup (cold start, model load); the same document is sent again below
         return list(await asyncio.gather(*(one(d) for d in docs)))
 
 
@@ -103,13 +112,18 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=300)
     ap.add_argument("--concurrency", type=int, default=8)
     ap.add_argument("--out", type=Path, default=ROOT / "predictions")
+    ap.add_argument("--escalating", action="store_true",
+                    help="golden only: start with the documents the cached encoder is unsure about, so they get escalated")
+    ap.add_argument("--no-warmup", action="store_true",
+                    help="do not send the first document twice (a local router is warm; keeps one trace per document)")
     ap.add_argument("--parity", type=Path, metavar="LOG", help="compare a server request log with the cached predictions")
     args = ap.parse_args()
     if args.parity:
         print(json.dumps(parity([json.loads(line) for line in args.parity.read_text().splitlines()]), indent=1))
         return
-    recs = asyncio.run(send_all(args.url, load_docs(args.set, args.n), args.concurrency,
-                                auth_headers(os.getenv("MODAL_PROXY_TOKEN") if "modal" in args.url else None)))
+    recs = asyncio.run(send_all(args.url, load_docs(args.set, args.n, args.escalating), args.concurrency,
+                                auth_headers(os.getenv("MODAL_PROXY_TOKEN") if "modal" in args.url else None),
+                                warmup=not args.no_warmup))
     args.out.mkdir(exist_ok=True)
     path = args.out / f"router_{args.set}_c{args.concurrency}_{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     path.write_text("".join(json.dumps(r) + "\n" for r in recs))

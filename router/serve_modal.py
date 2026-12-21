@@ -31,7 +31,8 @@ image = (
     modal.Image.debian_slim(python_version="3.12")
     # One install, so litellm cannot pull a newer tokenizers than transformers 4.57.6 accepts (<= 0.23.0).
     # CPU build of torch, and the transformers version the encoder was trained with.
-    .uv_pip_install("torch==2.9.1", "transformers==4.57.6", "tokenizers>=0.22,<0.23", "fastapi", "litellm",
+    .uv_pip_install("torch==2.9.1", "transformers==4.57.6", "tokenizers>=0.22,<0.23", "fastapi>=0.168.1",
+                    "opentelemetry-api", "litellm",
                     "httpx", "python-dotenv", "datasets", "numpy",
                     index_url="https://download.pytorch.org/whl/cpu", extra_index_url="https://pypi.org/simple")
     .env({"PYTHONPATH": "/root", "TOKENIZERS_PARALLELISM": "false"})

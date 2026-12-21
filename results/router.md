@@ -60,3 +60,44 @@ simulation, so the Step 1 result stands: the point meets 99% on the sample but n
   waiting on that; the two runs used about 15 more. Total GPU time was roughly 30 minutes (about US$0.35),
   plus a few cents of CPU, no OpenAI calls. Both apps were stopped afterwards.
 - The Modal proxy token works as `Modal-Key` / `Modal-Secret` headers (split at the `.`).
+
+## Tracing (step 3)
+
+The router emits OpenTelemetry spans when `OTEL_EXPORTER_OTLP_ENDPOINT` is set ([`router/tracing.py`](../router/tracing.py))
+and is otherwise unchanged. Each request is one trace: a root span `route` with children `encoder`, `llm` (only
+when escalated; a GenAI `generation` with `gen_ai.request.model`, `gen_ai.usage.input_tokens` and
+`gen_ai.usage.output_tokens`, the label, confidence and cost) and `decision` (decision, queue, label). Spans
+carry the id, SHA-256, length, labels, confidences, tokens and costs, and never text, prompts, completions or
+exception messages (failures hold the exception class name); FastAPI's own spans are switched off so these are
+the only ones. Tests check this with an in-memory exporter, including that a planted string from the document
+appears nowhere in any span. Langfuse is self-hosted on the laptop with Docker Compose
+([`infra/langfuse/`](../infra/langfuse/README.md), v4.101.0, about 1.7 GB of RAM); the Modal deployment does not
+send traces.
+
+**Replay (2026-12-21).** 100 golden documents through the local router (real encoder on CPU, `qwen-sft` on the
+Modal vLLM server, concurrency 4), chosen to include every document the cached encoder is unsure about. Langfuse
+holds exactly 100 traces for 100 distinct documents (`router/check_traces.py`, through Langfuse's API): 92 routed
+by the encoder, 8 escalated, of which 2 were routed by the LLM and 6 went to review. All 8 escalated traces show the
+model (`qwen-sft`), the tokens (504 to 750 in, 10 to 12 out) and the cost (US$0.0000186 each, the same cached
+per-document figure the request log uses). A first replay of the first 100 documents had no escalations at all,
+which is why the replay picks its documents. 308 spans in total, none with an input or output field.
+
+An escalated request that the LLM routed, as Langfuse shows it: the span tree
+([`langfuse_trace_spantree.png`](figures/langfuse_trace_spantree.png)) and the timeline
+([`langfuse_trace_timeline.png`](figures/langfuse_trace_timeline.png)). The request took 3.26 s: 0.28 s in the
+`encoder`, 2.98 s in the `llm` generation (cost US$0.000019), and an instant `decision`.
+
+![Span tree of one trace](figures/langfuse_trace_spantree.png)
+![Timeline of the same trace](figures/langfuse_trace_timeline.png)
+
+**What the traces show that the request log doesn't.** The log has one latency per request and the two models'
+answers. A trace splits that time by stage and shows what queued: at concurrency 4 the `encoder` span took a
+median of 1.87 s while its forward pass (`encoder.cpu_s`) took about 0.5 s, so about 1.4 s was waiting for the
+encoder lock. The log would only say the request was slow. For an escalated request the `llm` span shows how much of
+the time was the LLM call (0.66 to 2.98 s here, 37 to 91% of the request) and the generation view shows its tokens
+and cost, which a log of labels cannot. The `decision` span makes the outcome (and the queue it picked) a
+separate step with its own attributes, and the trace id returned in the response links one request, one log line
+and one trace.
+
+The replay used about 12 minutes of the L4 server (roughly US$0.15), no OpenAI calls, and the app was stopped
+afterwards.
