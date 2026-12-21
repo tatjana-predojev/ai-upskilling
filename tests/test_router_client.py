@@ -26,3 +26,11 @@ def test_parity_of_a_log_that_copies_the_cache_is_perfect():
                         llm_label=m["pred"] if o.escalated else None))
     p = parity(log)
     assert p["n"] == 300 and p["encoder_label_match"] == 1.0 and p["decision_match"] == 1.0
+
+
+def test_uncertain_first_puts_low_confidence_documents_first_and_keeps_the_rest_in_order():
+    from router.client import uncertain_first
+
+    docs = [dict(id=i) for i in range(5)]
+    conf = {0: 0.99, 1: 0.5, 2: 0.97, 3: 0.2, 4: 0.95}
+    assert [d["id"] for d in uncertain_first(docs, conf, 0.9)] == [1, 3, 0, 2, 4]

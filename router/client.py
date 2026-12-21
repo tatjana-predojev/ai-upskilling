@@ -36,9 +36,17 @@ def auth_headers(token: str | None) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}", "Modal-Key": key, "Modal-Secret": secret}
 
 
-def load_docs(which: str, n: int) -> list[dict]:
+def uncertain_first(docs: list[dict], confidence: dict[int, float], threshold: float) -> list[dict]:
+    """Documents whose cached encoder confidence is below the threshold first, the rest in their order."""
+    return sorted(docs, key=lambda d: confidence[d["id"]] >= threshold)
+
+
+def load_docs(which: str, n: int, escalating: bool = False) -> list[dict]:
     if which == "golden":
         docs = [json.loads(line) for line in GOLDEN.read_text().splitlines()]
+        if escalating:  # so a small replay contains the documents that will be escalated
+            conf = {r["id"]: r["confidence_calibrated"] for r in load_aligned("encoder", "golden_v1")}
+            docs = uncertain_first(docs, conf, T_ENCODER)
         return [dict(id=str(d["id"]), text=d["text"]) for d in docs[:n]]
     from datasets import load_dataset
     ds = load_dataset("gretelai/synthetic_pii_finance_multilingual", split="test").shuffle(seed=0).select(range(n))
@@ -104,6 +112,8 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=300)
     ap.add_argument("--concurrency", type=int, default=8)
     ap.add_argument("--out", type=Path, default=ROOT / "predictions")
+    ap.add_argument("--escalating", action="store_true",
+                    help="golden only: start with the documents the cached encoder is unsure about, so they get escalated")
     ap.add_argument("--no-warmup", action="store_true",
                     help="do not send the first document twice (a local router is warm; keeps one trace per document)")
     ap.add_argument("--parity", type=Path, metavar="LOG", help="compare a server request log with the cached predictions")
@@ -111,7 +121,7 @@ def main() -> None:
     if args.parity:
         print(json.dumps(parity([json.loads(line) for line in args.parity.read_text().splitlines()]), indent=1))
         return
-    recs = asyncio.run(send_all(args.url, load_docs(args.set, args.n), args.concurrency,
+    recs = asyncio.run(send_all(args.url, load_docs(args.set, args.n, args.escalating), args.concurrency,
                                 auth_headers(os.getenv("MODAL_PROXY_TOKEN") if "modal" in args.url else None),
                                 warmup=not args.no_warmup))
     args.out.mkdir(exist_ok=True)
