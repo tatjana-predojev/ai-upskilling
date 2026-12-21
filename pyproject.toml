@@ -33,6 +33,7 @@ analysis = [
 ]
 dev = [
     "fastapi>=0.168.1",
+    "opentelemetry-sdk>=1.46.2",
     "pytest>=9.2.0",
 ]
 inspect = [
@@ -43,6 +44,7 @@ llm = [
 ]
 router = [
     "fastapi>=0.168.1",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.2",
     "torch>=2.16.0",
     "transformers>=4.57",
     "uvicorn>=0.57.0",

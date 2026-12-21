@@ -20,9 +20,11 @@ from typing import Protocol
 
 from fastapi import FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
+from opentelemetry import trace
+from opentelemetry.trace import Span, Status, StatusCode, Tracer
 from pydantic import BaseModel, Field
 
-from router.cost import request_cost
+from router.cost import llm_cost, request_cost
 from router.policy import ABSTAIN, ESCALATE, ROUTE_LLM, Decision, Pred, decide, queue_for
 
 MAX_CHARS = 12_000  # the client's cut (serving/client_classifier.py); longer texts are truncated
@@ -65,6 +67,16 @@ class RouteRequest(BaseModel):
     text: str = Field(min_length=1)
 
 
+def span(tracer: Tracer, name: str, **attributes):
+    """A span that never records exception messages: they can echo the request, and so the document."""
+    return tracer.start_as_current_span(name, attributes=attributes, record_exception=False,
+                                        set_status_on_exception=False)
+
+
+def fail(sp: Span, e: BaseException) -> None:
+    sp.set_status(Status(StatusCode.ERROR, type(e).__name__))
+
+
 class RequestLog:
     """Append-only JSONL, one line per request. `on_write` runs after each line (Modal commits the Volume)."""
 
@@ -84,8 +96,11 @@ class RequestLog:
 def create_app(encoder: EncoderModel, escalator: Escalator, log: RequestLog,
                llm_timeout_s: float = LLM_TIMEOUT_S, request_timeout_s: float = REQUEST_TIMEOUT_S,
                t_encoder: float | None = None, t_llm: float | None = None,
-               trust_agreement: bool | None = None) -> FastAPI:
-    api = FastAPI(title="doc-router")
+               trust_agreement: bool | None = None, tracer: Tracer | None = None) -> FastAPI:
+    tracer = tracer or trace.get_tracer("doc-router")  # a no-op tracer unless router.tracing installed an exporter
+    # FastAPI 0.168 emits its own spans once a global tracer provider exists. Switched off, so the only spans
+    # are the ones below, each reviewed for privacy, and `route` is the root of the trace.
+    api = FastAPI(title="doc-router", telemetry={"tracing": False, "metrics": False, "logs": False})
     knobs = {k: v for k, v in dict(t_encoder=t_encoder, t_llm=t_llm, trust_agreement=trust_agreement).items()
              if v is not None}
 
@@ -94,53 +109,84 @@ def create_app(encoder: EncoderModel, escalator: Escalator, log: RequestLog,
         return {"status": "ok", "escalation_model": escalator.name}
 
     async def route_text(text: str) -> dict:
-        """Runs the cascade on the (truncated) text. Fills `out` as it goes so a timeout keeps partial data."""
-        enc = await run_in_threadpool(encoder.predict, text)
+        """Runs the cascade on the (truncated) text, as the child spans encoder, llm and decision."""
+        with span(tracer, "encoder") as sp:
+            try:
+                enc = await run_in_threadpool(encoder.predict, text)
+            except Exception as e:
+                fail(sp, e)
+                raise
+            sp.set_attributes({"encoder.label": enc.label, "encoder.confidence": enc.confidence,
+                               "encoder.cpu_s": enc.cpu_s})
+        enc_pred = Pred(enc.label, enc.confidence)
         out = dict(encoder=enc, llm=None, llm_error=None, models=["encoder"])
-        first = decide(Pred(enc.label, enc.confidence), None, **knobs)
-        out["decision"] = first
+        first = decide(enc_pred, None, **knobs)
         if first.route == ESCALATE:
             out["models"].append(escalator.name)
-            try:
-                llm = await asyncio.wait_for(escalator.predict(text), llm_timeout_s)
-                out["llm"] = llm
-                out["decision"] = decide(Pred(enc.label, enc.confidence), Pred(llm.label, llm.confidence), **knobs)
-            except Exception as e:  # never silently routed: a failed escalation goes to review
-                out["llm_error"] = f"llm: {type(e).__name__}"
-                out["decision"] = Decision(ABSTAIN, None)
+            with span(tracer, "llm", **{"gen_ai.operation.name": "chat", "gen_ai.request.model": escalator.name,
+                                        "gen_ai.request.temperature": 0.0, "gen_ai.request.max_tokens": 50,
+                                        "langfuse.observation.type": "generation"}) as sp:
+                try:
+                    llm = await asyncio.wait_for(escalator.predict(text), llm_timeout_s)
+                    out["llm"] = llm
+                    cost = llm_cost(escalator.name, llm.prompt_tokens, llm.completion_tokens)
+                    sp.set_attributes({"gen_ai.usage.input_tokens": llm.prompt_tokens or 0,
+                                       "gen_ai.usage.output_tokens": llm.completion_tokens or 0,
+                                       "llm.label": llm.label, "llm.confidence": llm.confidence,
+                                       "llm.cost_usd": cost,
+                                       "langfuse.observation.cost_details": json.dumps({"total": cost})})
+                except Exception as e:  # never silently routed: a failed escalation goes to review
+                    fail(sp, e)
+                    out["llm_error"] = f"llm: {type(e).__name__}"
+        with span(tracer, "decision") as sp:
+            if first.route != ESCALATE:
+                decision = first
+            elif out["llm"] is None:
+                decision = Decision(ABSTAIN, None)
+            else:
+                decision = decide(enc_pred, Pred(out["llm"].label, out["llm"].confidence), **knobs)
+            out["decision"] = decision
+            out["queue"] = queue_for(decision.label) if decision.label else REVIEW_QUEUE
+            sp.set_attributes({"router.decision": decision.route, "router.queue": out["queue"],
+                               "router.label": decision.label or ""})
         return out
 
     @api.post("/route")
     async def route(req: RouteRequest) -> dict:
         t0 = time.perf_counter()
         doc_id = req.id or uuid.uuid4().hex
+        digest = hashlib.sha256(req.text.encode()).hexdigest()
         record = dict.fromkeys(LOG_FIELDS)
-        record.update(ts=time.time(), id=doc_id, sha256=hashlib.sha256(req.text.encode()).hexdigest(),
-                      chars=len(req.text))
+        record.update(ts=time.time(), id=doc_id, sha256=digest, chars=len(req.text))
         text = req.text[:MAX_CHARS]
-        try:
-            out = await asyncio.wait_for(route_text(text), request_timeout_s)
-        except Exception as e:
-            record.update(error=type(e).__name__, latency_ms=(time.perf_counter() - t0) * 1000)
-            log.write(record)
-            status = 504 if isinstance(e, TimeoutError) else 500
-            raise HTTPException(status, f"routing failed: {type(e).__name__}") from None
+        with span(tracer, "route", **{"doc.id": doc_id, "doc.sha256": digest, "doc.chars": len(req.text)}) as root:
+            ctx = root.get_span_context()
+            trace_id = format(ctx.trace_id, "032x") if ctx.is_valid else uuid.uuid4().hex
+            try:
+                out = await asyncio.wait_for(route_text(text), request_timeout_s)
+            except Exception as e:
+                fail(root, e)
+                record.update(error=type(e).__name__, latency_ms=(time.perf_counter() - t0) * 1000)
+                log.write(record)
+                status = 504 if isinstance(e, TimeoutError) else 500
+                raise HTTPException(status, f"routing failed: {type(e).__name__}") from None
 
-        enc, llm, decision = out["encoder"], out["llm"], out["decision"]
-        label = decision.label
-        queue = queue_for(label) if label else REVIEW_QUEUE
-        confidence = llm.confidence if decision.route == ROUTE_LLM else enc.confidence
-        cost = request_cost(enc.cpu_s, escalator.name if llm else None,
-                            llm.prompt_tokens if llm else None, llm.completion_tokens if llm else None)
-        latency_ms = (time.perf_counter() - t0) * 1000
+            enc, llm, decision, queue = out["encoder"], out["llm"], out["decision"], out["queue"]
+            label = decision.label
+            confidence = llm.confidence if decision.route == ROUTE_LLM else enc.confidence
+            cost = request_cost(enc.cpu_s, escalator.name if llm else None,
+                                llm.prompt_tokens if llm else None, llm.completion_tokens if llm else None)
+            latency_ms = (time.perf_counter() - t0) * 1000
+            root.set_attributes({"router.decision": decision.route, "router.queue": queue,
+                                 "router.confidence": confidence, "router.cost_usd": cost,
+                                 "router.escalated": llm is not None or out["llm_error"] is not None})
         record.update(encoder_label=enc.label, encoder_conf=enc.confidence,
                       llm_label=llm.label if llm else None, llm_conf=llm.confidence if llm else None,
                       decision=decision.route, label=label, queue=queue, latency_ms=latency_ms,
                       cost_usd=cost, error=out["llm_error"])
         log.write(record)
         return dict(label=label, queue=queue, confidence=confidence, decision=decision.route,
-                    models_used=out["models"], latency_ms=latency_ms, cost_usd=cost,
-                    trace_id=uuid.uuid4().hex)  # Step 3 replaces this with the OpenTelemetry trace id
+                    models_used=out["models"], latency_ms=latency_ms, cost_usd=cost, trace_id=trace_id)
 
     return api
 
@@ -148,8 +194,9 @@ def create_app(encoder: EncoderModel, escalator: Escalator, log: RequestLog,
 def default_app() -> FastAPI:
     """Real models on the laptop: `uvicorn router.app:default_app --factory`."""
     from router.models import CpuEncoder, LlmEscalator
+    from router.tracing import setup_tracing
 
     model_dir = Path(os.getenv("ENCODER_DIR", "models/encoder/final"))
     encoder = CpuEncoder(model_dir)
     return create_app(encoder, LlmEscalator(encoder.labels, os.getenv("ESCALATION_MODEL", "qwen-sft")),
-                      RequestLog(Path(os.getenv("REQUEST_LOG", "logs/requests.jsonl"))))
+                      RequestLog(Path(os.getenv("REQUEST_LOG", "logs/requests.jsonl"))), tracer=setup_tracing())
