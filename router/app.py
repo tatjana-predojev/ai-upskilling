@@ -67,10 +67,16 @@ class RouteRequest(BaseModel):
     text: str = Field(min_length=1)
 
 
+TRACE_NAME = "route"
+
+
 def span(tracer: Tracer, name: str, **attributes):
-    """A span that never records exception messages: they can echo the request, and so the document."""
-    return tracer.start_as_current_span(name, attributes=attributes, record_exception=False,
-                                        set_status_on_exception=False)
+    """A span that never records exception messages: they can echo the request, and so the document.
+
+    Every span carries the trace name: Langfuse v4 counts spans, and one without it shows as "Unknown".
+    """
+    return tracer.start_as_current_span(name, attributes={"langfuse.trace.name": TRACE_NAME, **attributes},
+                                        record_exception=False, set_status_on_exception=False)
 
 
 def fail(sp: Span, e: BaseException) -> None:

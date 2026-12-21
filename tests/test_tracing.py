@@ -76,6 +76,7 @@ def test_no_span_holds_any_document_text(tmp_path, conf):
     blob = json.dumps([[s.name, dict(s.attributes), s.status.description, [e.name for e in s.events]] for s in spans],
                       default=str)
     assert "078-05-1120" not in blob and "Jane" not in blob
+    assert {s.attributes["langfuse.trace.name"] for s in spans} == {"route"}  # no "Unknown" in the dashboard
     allowed = ("doc.", "router.", "encoder.", "llm.", "gen_ai.", "langfuse.")
     assert all(k.startswith(allowed) for s in spans for k in s.attributes)
 
