@@ -112,7 +112,8 @@ Encoder first, an LLM only when the encoder is unsure, a human review queue when
 cascade policy chosen offline from cached predictions: [`results/cascade.md`](results/cascade.md)
 ([`router/policy.py`](router/policy.py), [`eval/cascade.py`](eval/cascade.py)). Step 2, the deployed
 service (`doc-router-api`, encoder on CPU, p95 0.6 s at one request at a time): [`results/router.md`](results/router.md).
-Step 3, OpenTelemetry traces in a laptop Langfuse (`infra/langfuse/`): the same page. Spec:
+Step 3, OpenTelemetry traces in a laptop Langfuse (`infra/langfuse/`): the same page. Step 4, traffic
+replay and a drift report (`monitoring/`): [`results/monitoring.md`](results/monitoring.md). Spec:
 [`docs/phase4.md`](docs/phase4.md).
 
 ## Limitations

@@ -1,0 +1,8 @@
+{
+  "psi_queue_max": 0.2,
+  "psi_class_max": 0.4,
+  "psi_class_max_note": "0.2 plus the expected PSI of an unshifted window: (60 - 1) * (1/500 + 1/1000) = 0.18, rounded up. Set before the replay from the sample sizes, not fitted to its results.",
+  "abstain_ratio_max": 2.0,
+  "abstain_baseline_floor": 0.01,
+  "confidence_drop_max": 0.05
+}
