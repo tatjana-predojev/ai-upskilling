@@ -106,17 +106,27 @@ above zero-shot Qwen and 2 below gpt-4.1-mini
 - **Result:** SFT does the work; GRPO adds nothing measurable when the model is already about 95%
   right. Details and caveats: [`results/finetune.md`](results/finetune.md).
 
-## Routing service (Phase 4, in progress)
+## Routing service (Phase 4)
 
-Encoder first, an LLM only when the encoder is unsure, a human review queue when both are. Step 1, the
-cascade policy chosen offline from cached predictions: [`results/cascade.md`](results/cascade.md)
-([`router/policy.py`](router/policy.py), [`eval/cascade.py`](eval/cascade.py)). Step 2, the deployed
-service (`doc-router-api`, encoder on CPU, p95 0.6 s at one request at a time): [`results/router.md`](results/router.md).
-Step 3, OpenTelemetry traces in a laptop Langfuse (`infra/langfuse/`): the same page. Step 4, traffic
-replay and a drift report (`monitoring/`): [`results/monitoring.md`](results/monitoring.md). Step 5, a local human review queue and the feedback
-loop (`router/review.py`, `review/cli.py`): the last section of [`results/router.md`](results/router.md). Step 6, prompt-injection attack set, input scanner
-and guards (`router/guardrails.py`, `eval/injection.py`): [`results/guardrails.md`](results/guardrails.md). Spec:
-[`docs/phase4.md`](docs/phase4.md).
+A document goes to the fine-tuned encoder first (CPU, inside the router). If the encoder is unsure it is escalated to
+`qwen-sft`, and if both are unsure it goes to a local human review queue. Summary, architecture diagram and what to
+monitor if it went live: [`results/router.md`](results/router.md).
+
+- **Cascade** ([`results/cascade.md`](results/cascade.md), [`router/policy.py`](router/policy.py)): on the golden set
+  it routes 8 documents wrongly and sends 6 to review, against 12 wrong for the encoder alone, 50 for `openai` and
+  82 for `qwen`. Its auto-routed accuracy there is 97.3%, below the 99% rule it was chosen with on the 1,000-document
+  sample, so the thresholds are a starting point.
+- **Deployed service** (`doc-router-api` on Modal, encoder on CPU): p95 0.6 s one request at a time, about
+  US$0.02 per 1,000 documents (busy time, excluding idle), and 4 s p95 with 8 in flight because the encoder runs one
+  forward pass at a time. The Modal image predates the tracing, review queue and guardrails and has not been
+  redeployed since.
+- **Traces** (OpenTelemetry to a laptop Langfuse, [`infra/langfuse/`](infra/langfuse/README.md)), **drift monitoring**
+  ([`results/monitoring.md`](results/monitoring.md): confidence and abstention caught the noisy-scan shift, class-level
+  PSI the class shift, nothing the language shift), **review queue and feedback loop**
+  ([`router/review.py`](router/review.py), [`review/cli.py`](review/cli.py)), and **prompt-injection guardrails**
+  ([`results/guardrails.md`](results/guardrails.md): attack success 22% for `qwen-sft` alone, and with every document
+  escalated 12 of 100 reach the injected target unguarded against none guarded).
+- Not done: the optional Terraform mirror on AWS (step 7). Spec: [`docs/phase4.md`](docs/phase4.md).
 
 ## Limitations
 

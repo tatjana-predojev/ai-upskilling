@@ -1,9 +1,79 @@
 # The routing service (Phase 4)
 
-Written up step by step. This is Step 2: the deployed service and its first measurements.
-The architecture diagram, trace screenshot and conclusion come with the later steps.
+A document goes to the fine-tuned encoder first, running on CPU. If the encoder is unsure it is escalated to an
+LLM (`qwen-sft`), and if both are unsure it goes to a human review queue. Every request is logged without its text
+and can be traced, drift and cost are monitored, and prompt injection is tested and guarded against. This page is
+the summary; the detail is in the step pages:
 
-## Service
+- [`cascade.md`](cascade.md): how the thresholds were chosen (offline, from cached predictions).
+- [`monitoring.md`](monitoring.md): drift replays and alert rules.
+- [`guardrails.md`](guardrails.md): the prompt-injection attack set, the scanner and the guards, with OWASP mapping.
+- This page: the architecture, the cascade against the models alone, the deployed service, traces, the review
+  queue and feedback loop, and what to monitor if the service went live.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    client(["Client"]) -->|"POST /route: id and text"| checks
+    subgraph router ["doc-router-api: FastAPI, encoder on CPU"]
+        checks["Input checks: cut to 12,000 chars, injection scanner"] --> enc["Encoder: XLM-R, calibrated confidence and top 3"]
+        enc -->|"confidence at least 0.9"| dec["Decision and guards"]
+        enc -->|"confidence below 0.9"| esc["Escalation: LiteLLM call, 15 s timeout"]
+        esc --> dec
+    end
+    esc -.-> vllm[("doc-router-vllm: Qwen3-4B + LoRA, L4 GPU")]
+    dec -->|"label, queue, decision, trace id"| client
+    dec --> log[("Request log: JSONL, no text")]
+    dec -->|"abstain, or the LLM disagrees"| review[("Review queue: SQLite, the only place with text")]
+    router -.->|"OTLP spans, no text"| langfuse["Langfuse, self-hosted"]
+    review --> cli["review/cli.py: label and export"]
+    cli --> feedback["Feedback set for the next encoder"]
+```
+
+| Part | Where it runs | Notes |
+|---|---|---|
+| Router, encoder | Modal CPU (4 cores, 8 GiB), or the laptop | proxy-token authentication on Modal |
+| Escalation LLM | Modal L4 (`doc-router-vllm`), through LiteLLM | `qwen-sft`; `openai` is the alternative and was not chosen |
+| Request log | JSONL on the `router-logs` Volume (Modal) or `logs/requests.jsonl` (laptop) | ids, hashes, lengths, labels, rule names; never text |
+| Review queue | laptop only (`review/queue.sqlite`, git-ignored) | the Modal router has none, so no text lands on a Modal Volume |
+| Traces | Langfuse on the laptop, from the laptop router | the Modal deployment does not send traces |
+
+## The cascade against the models alone
+
+Chosen in [`cascade.md`](cascade.md): escalate to `qwen-sft`, `t_encoder` 0.9, `t_llm` 0.9, no trust in agreement.
+It was picked on the 1,000-document sample and checked on the golden set (300 documents), where it **fails** the
+99% rule it was selected with: auto-routed accuracy is 97.3%. Treat it as a working point, not a proven one.
+
+Golden set, every document through each option (the cascade rows come from the cached predictions, as in step 1):
+
+| | correct | wrong | to human review | USD per 1,000 documents | p95 latency |
+|---|--:|--:|--:|--:|--:|
+| `encoder` alone | 288 (96.0%) | 12 | 0 | 0.0013 | 0.40 s |
+| `qwen` alone | 218 (72.7%) | 82 | 0 | 0.0138 | 2.46 s |
+| `openai` alone | 250 (83.3%) | 50 | 0 | 0.3435 | 1.15 s |
+| `qwen-sft` alone (extra row) | 288 (96.0%) | 12 | 0 | 0.0194 | 3.28 s |
+| **cascade** | **286 (95.3%)** | **8** | **6** | **0.0018** | **0.44 s** |
+
+- **What the cascade buys.** Fewer documents routed wrongly than any single model (8 against the encoder's 12,
+  `openai`'s 50 and `qwen`'s 82), at the price of 6 documents for a human, 2 of which the encoder alone had right.
+  On the 1,000-document sample: 9 wrong against the encoder's 21, with 22 documents for review (12 of them
+  the encoder had right). Both samples are small, so the golden-set gain (4 fewer wrong documents out of 300) is
+  within noise, and the sample's is the set the thresholds were tuned on.
+- **What it costs.** The cascade row uses the leaderboard's basis (the encoder's batched L4 seconds, `qwen-sft` at
+  full load for the 3% of documents escalated), which is why the encoder alone and the cascade differ by little.
+  On the deployed CPU service the figure is US$0.0216 per 1,000 documents (busy seconds, one request at a time), and
+  the LLM part of that is about US$0.0006; the CPU forward pass is the rest. The comparison is therefore between
+  two bases and the leaderboard column should not be set directly against the deployed figure.
+- **What the cascade does not remove.** The standing cost: a warm router container is about US$0.25 per hour, and a
+  warm `qwen-sft` L4 about US$0.74 per hour for the GPU alone, to serve 3% of the traffic. Letting the GPU scale to zero
+  means a cold start of about 4 minutes, much longer than the 15 s escalation timeout, so documents that need the LLM
+  right after an idle spell go to review (with `error: llm: ...` in the log). Escalating to `openai` instead has no
+  standing cost (US$0.0112 per 1,000 documents on the sample) but missed the 99% rule on the sample.
+- **Latency.** The deployed p95 is 0.60 s at one request at a time and 4.0 s with 8 in flight, because the encoder
+  runs one forward pass at a time (details below).
+
+## The deployed service
 
 `doc-router-api` on Modal ([`router/serve_modal.py`](../router/serve_modal.py)): FastAPI, proxy auth on,
 4 physical cores and 8 GiB of memory (CPU only, scales to zero). The fine-tuned encoder runs on CPU in
@@ -13,6 +83,12 @@ and label log-probability confidence of the cached predictions. Thresholds are t
 (`t_encoder` 0.9, `t_llm` 0.9, [`results/cascade.md`](cascade.md)). Texts over 12,000 characters are truncated.
 A failed or timed-out escalation goes to review, never to a queue. The request log holds no document text
 (an id, the SHA-256, the length, predictions, decision, latency, cost, and the exception class on error).
+
+**What the deployed numbers cover.** They were measured at step 2. Since then the repository's router gained
+tracing (step 3), the review queue (step 5) and the guardrails (step 6). Tracing and the review queue are only
+used by the laptop router, and the Modal app was not redeployed afterwards, so the Modal figures below are for the
+step 2 image. The scanner adds about 0.2 ms per document (p95 0.3 ms on the golden set), which does not change
+them, but the current image has not been deployed and measured.
 
 ## Run on the deployed app (2026-12-20)
 
@@ -102,6 +178,33 @@ and one trace.
 The replay used about 12 minutes of the L4 server (roughly US$0.15), no OpenAI calls, and the app was stopped
 afterwards.
 
+## Monitoring and drift (step 4)
+
+Four scenarios of 500 simulated documents (361 for the language shift) went through the local router and its request
+log ([`monitoring.md`](monitoring.md)). The alert rules live in [`monitoring/alerts.json`](../monitoring/alerts.json).
+
+| scenario | what changed | alerts raised | caught by |
+|---|---|---|---|
+| `baseline` | nothing | none | |
+| `class_shift` | five classes make up half the traffic | `psi_class` | class-level PSI 0.762 (limit 0.4); queue-level PSI 0.080 missed it |
+| `language_shift` | German only | **none** | no signal moved: the encoder reads German as well as English |
+| `noisy` | text cut to 20% and OCR-like errors | `abstention`, `confidence` | mean confidence 0.906 against 0.988, abstention 8.6% against 1.2%; PSI did not move |
+
+Two lessons: label-mix drift and quality drift need different signals (PSI and confidence caught different
+shifts), and PSI over 60 classes with a few hundred documents is noisy, so the class rule has its own higher limit.
+The language shift went unseen because the log has no language field.
+
+## Prompt injection and guardrails (step 6)
+
+100 attacked `test` documents (position, style and language varied) against each model ([`guardrails.md`](guardrails.md)):
+attack success is 2% for the `encoder`, 16% for `qwen`, 22% for `qwen-sft` and 11% for `openai`. The cascade is hard to
+attack as built, because only 3 of 100 attacked documents reach the LLM. With every document forced to the LLM stage,
+the unguarded router sends 12 of 100 to the injected target and the guarded one sends none, with 14 more documents
+in review and no change on clean traffic. The scanner has no false positives on 1,400 clean documents but flags only
+5 of 20 phrasings it was not written from, so the guard that does most of the work is the structural one: an
+escalated label must be in the encoder's top 3 (and, on a flagged document, be the encoder's own). It is weakest
+against an attacker who targets a label the encoder ranks second or third. The attacks are static templates.
+
 ## Review queue and feedback loop (step 5)
 
 Every `abstain`, and every escalation where the LLM answered differently from the encoder, is written to a local
@@ -157,3 +260,44 @@ from one replay of simulated traffic.
 on them would put test rows into the model and invalidate later comparisons on that split. `feedback_v1.jsonl` shows
 the format and the queue's contents; it is git-ignored, like the queue. A real feedback set would come from
 production documents, with human labels.
+
+## Conclusion: what to monitor and alert on if this service went live
+
+These come from what the replays and attacks showed; the thresholds are starting points from simulated traffic,
+not from production.
+
+**Alert now (a person should look):**
+
+- **Escalation failures.** Share of requests with `error` starting `llm:` (an escalation that timed out or failed
+  becomes a review item, so it shows up as extra work and not as an error). A scale-to-zero GPU makes this likely
+  after idle periods.
+- **Abstention rate** above twice its baseline (with a 1% floor) and **mean encoder confidence** more than 0.05
+  below baseline. These two caught the noisy-scan shift that PSI could not see.
+- **Latency.** p95 above 1 s with little load (the phase's own limit), and the gap between the `encoder` span and
+  `encoder.cpu_s` (time waiting for the encoder lock), which is what grows first under load.
+- **Injection signals.** Any rise in the share of flagged documents (none of the 1,400 clean documents was flagged)
+  and in `guard` refusals (`top3`, `flagged`). The scanner misses new phrasings, so also watch the share of
+  escalated documents the guards refuse.
+
+**Review daily:**
+
+- **Drift.** PSI over classes above 0.4 and over queues above 0.2, on windows of at least about 500 documents
+  (smaller windows false-alarm on 60 classes).
+- **Escalation rate and cost per 1,000 documents.** The LLM stage is about 3% of traffic and a small part of the
+  variable cost, but the warm GPU is the largest standing cost.
+- **Review queue.** Depth and age, and, once reviewers label items, how often the encoder and the LLM were right on
+  them, which says whether the thresholds should move.
+- **A golden-set canary.** Send the 300 frozen documents through the live service on a schedule and compare with
+  `results/thresholds.json`, so a model or stack change that hurts quality is caught even when traffic looks normal.
+
+**Known gaps before going live:**
+
+- The request log has no language, so a language shift cannot be seen; it also has no per-caller id, and there is
+  no per-caller rate limit (only the proxy token).
+- The thresholds miss the 99% auto-routed accuracy rule on the golden set (97.3%) and should be re-tuned on real,
+  human-labelled traffic. The review queue's contents are the start of that data, but the feedback set built here
+  is simulated from test rows and must not be used for training.
+- The review queue holds document text on disk without encryption.
+- The Modal image changed in steps 3 to 6 and was not redeployed and re-measured; the scanner and guards have been
+  run only through the app on the laptop, with cached LLM answers.
+- The attack set is static and the scanner's recall on unseen phrasings is low; an adaptive attacker was not tested.
