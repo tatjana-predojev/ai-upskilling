@@ -150,8 +150,8 @@ from one replay of simulated traffic.
 5. **Gate.** `uv run eval/check.py` must pass (macro-F1 within the tolerance of `results/thresholds.json`). Only
    if the change is intended is `--update` run, in its own commit. Then re-run `eval/cascade.py` and
    `monitoring/report.py`: the cascade thresholds and the drift reference were chosen for the old encoder.
-6. **Serve.** Copy the new weights to the `encoder-models` Volume under a new run name, point the router's
-   `ENCODER_RUN` at it, and keep the old run for rollback.
+6. **Serve.** Copy the new weights to the `encoder-models` Volume under a new run name, change
+   `ENCODER_RUN` in `router/serve_modal.py` (and `ENCODER_DIR` locally) to it, and keep the old run for rollback.
 
 **Do not train on the simulated file.** The replay documents are rows of the dataset's `test` split. Training
 on them would put test rows into the model and invalidate later comparisons on that split. `feedback_v1.jsonl` shows
