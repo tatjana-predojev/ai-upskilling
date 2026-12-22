@@ -1,0 +1,6 @@
+{
+  "psi_queue_max": 0.2,
+  "abstain_ratio_max": 2.0,
+  "abstain_baseline_floor": 0.01,
+  "confidence_drop_max": 0.05
+}
