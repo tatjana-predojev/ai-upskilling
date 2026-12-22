@@ -4,7 +4,8 @@
 
 `create_app` takes the two models as arguments so tests can pass fakes. The request log never holds
 document text: only an id, a SHA-256 hash, the length and the predictions. Error fields hold exception
-class names, because exception messages can echo the request.
+class names, because exception messages can echo the request. The one exception is the optional review
+queue (`router/review.py`, local SQLite), which keeps the text of documents that need a human.
 """
 import asyncio
 import hashlib
@@ -26,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from router.cost import llm_cost, request_cost
 from router.policy import ABSTAIN, ESCALATE, ROUTE_LLM, Decision, Pred, decide, queue_for
+from router.review import ReviewQueue, review_reason
 
 MAX_CHARS = 12_000  # the client's cut (serving/client_classifier.py); longer texts are truncated
 LLM_TIMEOUT_S = 15.0
@@ -102,7 +104,8 @@ class RequestLog:
 def create_app(encoder: EncoderModel, escalator: Escalator, log: RequestLog,
                llm_timeout_s: float = LLM_TIMEOUT_S, request_timeout_s: float = REQUEST_TIMEOUT_S,
                t_encoder: float | None = None, t_llm: float | None = None,
-               trust_agreement: bool | None = None, tracer: Tracer | None = None) -> FastAPI:
+               trust_agreement: bool | None = None, tracer: Tracer | None = None,
+               review: ReviewQueue | None = None) -> FastAPI:
     tracer = tracer or trace.get_tracer("doc-router")  # a no-op tracer unless router.tracing installed an exporter
     # FastAPI 0.168 emits its own spans once a global tracer provider exists. Switched off, so the only spans
     # are the ones below, each reviewed for privacy, and `route` is the root of the trace.
@@ -186,6 +189,17 @@ def create_app(encoder: EncoderModel, escalator: Escalator, log: RequestLog,
             root.set_attributes({"router.decision": decision.route, "router.queue": queue,
                                  "router.confidence": confidence, "router.cost_usd": cost,
                                  "router.escalated": llm is not None or out["llm_error"] is not None})
+            reason = review_reason(decision.route, enc.label, llm.label if llm else None)
+            root.set_attribute("router.review_queued", reason is not None and review is not None)
+            if reason and review is not None:  # the queue is the only place the text is stored
+                try:
+                    await run_in_threadpool(
+                        review.add, request_id=doc_id, sha256=digest, reason=reason, decision=decision.route,
+                        encoder_label=enc.label, encoder_conf=enc.confidence, llm_label=llm.label if llm else None,
+                        llm_conf=llm.confidence if llm else None, text=req.text, ts=record["ts"])
+                except Exception as e:  # routing still succeeds; the failure shows in the log (class name only)
+                    fail(root, e)
+                    out["llm_error"] = "; ".join(filter(None, [out["llm_error"], f"review: {type(e).__name__}"]))
         record.update(encoder_label=enc.label, encoder_conf=enc.confidence,
                       llm_label=llm.label if llm else None, llm_conf=llm.confidence if llm else None,
                       decision=decision.route, label=label, queue=queue, latency_ms=latency_ms,
@@ -205,4 +219,5 @@ def default_app() -> FastAPI:
     model_dir = Path(os.getenv("ENCODER_DIR", "models/encoder/final"))
     encoder = CpuEncoder(model_dir)
     return create_app(encoder, LlmEscalator(encoder.labels, os.getenv("ESCALATION_MODEL", "qwen-sft")),
-                      RequestLog(Path(os.getenv("REQUEST_LOG", "logs/requests.jsonl"))), tracer=setup_tracing())
+                      RequestLog(Path(os.getenv("REQUEST_LOG", "logs/requests.jsonl"))), tracer=setup_tracing(),
+                      review=ReviewQueue(Path(os.getenv("REVIEW_DB", "review/queue.sqlite"))))

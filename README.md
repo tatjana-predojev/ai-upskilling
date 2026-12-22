@@ -113,7 +113,8 @@ cascade policy chosen offline from cached predictions: [`results/cascade.md`](re
 ([`router/policy.py`](router/policy.py), [`eval/cascade.py`](eval/cascade.py)). Step 2, the deployed
 service (`doc-router-api`, encoder on CPU, p95 0.6 s at one request at a time): [`results/router.md`](results/router.md).
 Step 3, OpenTelemetry traces in a laptop Langfuse (`infra/langfuse/`): the same page. Step 4, traffic
-replay and a drift report (`monitoring/`): [`results/monitoring.md`](results/monitoring.md). Spec:
+replay and a drift report (`monitoring/`): [`results/monitoring.md`](results/monitoring.md). Step 5, a local human review queue and the feedback
+loop (`router/review.py`, `review/cli.py`): the last section of [`results/router.md`](results/router.md). Spec:
 [`docs/phase4.md`](docs/phase4.md).
 
 ## Limitations
