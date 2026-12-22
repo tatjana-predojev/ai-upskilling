@@ -1,7 +1,7 @@
 """Send documents to the router and summarize, or check a server log against the cached predictions.
 
     uv run router/client.py --url http://127.0.0.1:8000 --set golden --n 300 --concurrency 8
-    uv run router/client.py --url https://<workspace>--doc-router-api-web.modal.run --set golden
+    uv run router/client.py --url https://<workspace>--doc-router-api-router-web.us-east.modal.run --set golden
     uv run router/client.py --parity logs/requests.jsonl      # after a golden run; no network
 
 Document ids sent are the golden set's dataset ids (or sample positions), so the server's request log
