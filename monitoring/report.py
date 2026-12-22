@@ -60,7 +60,8 @@ def tables(results: dict[str, dict], alerts: dict[str, list[str]], ref: dict, ru
     hist = "| window | " + " | ".join(f"{lo:g}-{min(hi, 1):g}" for lo, hi in zip(CONF_EDGES, CONF_EDGES[1:])) + " |\n"
     hist += "|---|" + "--:|" * (len(CONF_EDGES) - 1) + "\n"
     hist += "".join(f"| {name} | " + " | ".join(f"{s:.1%}" for s in m["confidence_hist"]) + " |\n" for name, m in results.items())
-    return (f"Alert rules (`monitoring/alerts.json`): PSI over queues above {rules['psi_queue_max']}; abstention above "
+    return (f"Alert rules (`monitoring/alerts.json`): PSI over queues above {rules['psi_queue_max']}; PSI over classes above "
+            f"{rules['psi_class_max']}; abstention above "
             f"{rules['abstain_ratio_max']:g} times the baseline's (baseline raised to at least "
             f"{rules['abstain_baseline_floor']:.0%}); mean encoder confidence more than {rules['confidence_drop_max']} "
             f"below the baseline's.\n\n{head}" + "\n".join(rows) + f"\n\nShare of documents by encoder confidence:\n\n{hist}")
@@ -77,7 +78,8 @@ def figures(results: dict[str, dict], rules: dict) -> list[Path]:
     x = np.arange(len(names))
     ax.bar(x - 0.2, [results[n]["psi_queue"] for n in names], 0.4, label="queues (9)")
     ax.bar(x + 0.2, [results[n]["psi_class"] for n in names], 0.4, label="classes (60)")
-    ax.axhline(rules["psi_queue_max"], color="k", ls="--", lw=1, label=f"alert at {rules['psi_queue_max']} (queues)")
+    ax.axhline(rules["psi_queue_max"], color="C0", ls="--", lw=1, label=f"alert at {rules['psi_queue_max']} (queues)")
+    ax.axhline(rules["psi_class_max"], color="C1", ls="--", lw=1, label=f"alert at {rules['psi_class_max']} (classes)")
     ax.set_xticks(x, names)
     ax.set_ylabel("PSI against the LLM-sample reference")
     ax.legend()

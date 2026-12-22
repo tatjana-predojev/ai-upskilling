@@ -69,16 +69,20 @@ def window_metrics(records: Sequence[dict], reference_labels: Mapping[str, int],
 
 
 def evaluate(window: Mapping, baseline: Mapping, rules: Mapping) -> list[str]:
-    """Names of the alerts a window raises: `psi`, `abstention`, `confidence`.
+    """Names of the alerts a window raises: `psi_queue`, `psi_class`, `abstention`, `confidence`.
 
-    - psi: the queue-level PSI against the reference is above `psi_queue_max`.
+    - psi_queue: the queue-level PSI against the reference is above `psi_queue_max`.
+    - psi_class: the class-level PSI is above `psi_class_max`, which is higher because 60 sparse bins make
+      PSI noisy (see `psi`). Queue PSI misses a shift between classes of the same queue; class PSI catches it.
     - abstention: the abstention rate is above `abstain_ratio_max` times the baseline's, where the
       baseline is raised to `abstain_baseline_floor` (a baseline of 0 or a few documents says little).
     - confidence: the mean encoder confidence is more than `confidence_drop_max` below the baseline's.
     """
     alerts = []
     if window["psi_queue"] > rules["psi_queue_max"]:
-        alerts.append("psi")
+        alerts.append("psi_queue")
+    if window["psi_class"] > rules["psi_class_max"]:
+        alerts.append("psi_class")
     if window["abstain_rate"] > rules["abstain_ratio_max"] * max(baseline["abstain_rate"], rules["abstain_baseline_floor"]):
         alerts.append("abstention")
     if baseline["mean_confidence"] - window["mean_confidence"] > rules["confidence_drop_max"]:

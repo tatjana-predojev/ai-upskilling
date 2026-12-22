@@ -40,6 +40,11 @@ def test_psi_noise_on_queues_stays_below_the_alert_for_an_unshifted_sample():
         assert psi(ref, {q: sample.count(q) for q in queues}) < RULES["psi_queue_max"]
 
 
+def test_psi_class_threshold_is_above_the_noise_of_an_unshifted_window():
+    expected_noise = (60 - 1) * (1 / 500 + 1 / 1000)  # the formula in psi(), for the replay's sizes
+    assert RULES["psi_class_max"] >= 0.2 + expected_noise - 0.02
+
+
 def test_shares_cover_the_closing_edge_and_sum_to_one():
     s = shares([0.1, 0.6, 0.97, 1.0], CONF_EDGES)
     assert sum(s) == pytest.approx(1)
@@ -64,7 +69,7 @@ def test_window_metrics_rejects_an_empty_window():
 
 
 def base(abstain=0.02, conf=0.95):
-    return dict(psi_queue=0.0, abstain_rate=abstain, mean_confidence=conf)
+    return dict(psi_queue=0.0, psi_class=0.0, abstain_rate=abstain, mean_confidence=conf)
 
 
 def test_evaluate_baseline_against_itself_raises_nothing():
@@ -72,10 +77,11 @@ def test_evaluate_baseline_against_itself_raises_nothing():
 
 
 def test_evaluate_each_alert_alone():
-    assert evaluate(dict(base(), psi_queue=0.21), base(), RULES) == ["psi"]
+    assert evaluate(dict(base(), psi_queue=0.21), base(), RULES) == ["psi_queue"]
+    assert evaluate(dict(base(), psi_class=0.41), base(), RULES) == ["psi_class"]
     assert evaluate(dict(base(), abstain_rate=0.05), base(), RULES) == ["abstention"]
     assert evaluate(dict(base(), mean_confidence=0.89), base(), RULES) == ["confidence"]
-    assert evaluate(dict(base(), psi_queue=0.2, mean_confidence=0.9, abstain_rate=0.04), base(), RULES) == []  # at the limits
+    assert evaluate(dict(base(), psi_queue=0.2, psi_class=0.4, mean_confidence=0.9, abstain_rate=0.04), base(), RULES) == []  # at the limits
 
 
 def test_evaluate_abstention_floor():
