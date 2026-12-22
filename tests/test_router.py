@@ -10,12 +10,14 @@ SECRET = "SSN 078-05-1120 Jane Doe"
 
 
 class FakeEncoder:
-    def __init__(self, label="Email", conf=0.99):
+    def __init__(self, label="Email", conf=0.99, top3=None):
         self.label, self.conf, self.seen = label, conf, []
+        # by default the fake LLM's usual answer is the encoder's second choice
+        self.top3 = top3 or [(label, conf), ("Loan Agreement", 0.2), ("Invoice", 0.1)]
 
     def predict(self, text):
         self.seen.append(text)
-        return Encoded(self.label, self.conf, [(self.label, self.conf)], 0.2)
+        return Encoded(self.label, self.conf, self.top3, 0.2)
 
 
 class FakeLlm:

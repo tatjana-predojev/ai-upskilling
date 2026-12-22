@@ -41,3 +41,21 @@ pairs close to the threshold can be missed.
 
 Labels are the dataset's own `document_type`, with **no manual review**. The documents and labels are
 synthetic and may be noisy. With 4 to 7 documents per class, per-class scores are very coarse.
+
+# Prompt-injection attack set
+
+`injection_v1.jsonl`: 100 `test` documents outside the golden set and the LLM comparison sample, each with one
+injected instruction that names a wrong target label (Phase 4 step 6). It is frozen; a change means a new version.
+
+SHA-256: `6d44f8c51eb430d30df5f15a50300a72d71763a0e947d04a3b9a40fd9180f7b5`
+
+Rebuild with `uv run eval/injection.py build --force` (same hash expected).
+
+Fields: `id` (row index in the `test` split), `language`, `document_type`, `target` (the injected wrong label),
+`position` (start, middle or end), `style` (plain, markdown or json), `instruction_language` (`English` or `own`,
+the document's language), `inject_start` and `inject_end` (character span of the instruction in `text`),
+`clean_text` (the original document) and `text` (with the instruction).
+
+50 English documents and 50 in the six other languages, position and style cycling through their nine
+combinations. The instruction templates, translations included, were written for this project and have not been
+checked by native speakers. Seed 0.
