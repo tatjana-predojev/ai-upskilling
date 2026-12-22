@@ -101,3 +101,59 @@ and one trace.
 
 The replay used about 12 minutes of the L4 server (roughly US$0.15), no OpenAI calls, and the app was stopped
 afterwards.
+
+## Review queue and feedback loop (step 5)
+
+Every `abstain`, and every escalation where the LLM answered differently from the encoder, is written to a local
+SQLite queue (`router/review.py`, `review/queue.sqlite`, git-ignored). It is the only place document text is
+stored: the log, the traces and this page hold none. The Modal router has no queue, so no text reaches a Modal
+Volume. `review/cli.py` has `list`, `show`, `label`, `stats` and `export`. If a queue write fails the document is
+still routed and the log's `error` field says `review: <ExceptionClass>`.
+
+**The queue after the step 4 replays.** The replays ran before the queue existed, so `review/cli.py ingest-replay`
+filled it from their request log: it rebuilds each replayed document from the dataset (the replay is
+deterministic), checks it against the log's SHA-256 (101 of 101 matched) and applies the same rule as the router.
+This is a reconstruction, not live traffic; the live path is covered by the tests.
+
+| | items |
+|---|--:|
+| abstain | 60 |
+| route_llm, LLM disagreed with the encoder | 41 |
+| **total** | **101** |
+
+By scenario: `noisy` 81, `baseline` 8, `language_shift` 8, `class_shift` 4. By queue, using the encoder's guess
+because an abstained document has no label: `payments_statements` 33, `compliance_legal` 24, `lending` 10,
+`trading_markets` 9, `insurance_pensions` 8, `corporate_reporting` 7, `tax` 6, `support_correspondence` 4. With
+`--simulate` (the dataset's own label standing in for a human) all 101 were labelled and exported to
+`data/feedback_v1.jsonl` in the training format (`generated_text`, `document_type`, plus the request id, hash,
+reason and labeller).
+
+What the labels say about the two stages: on the 41 disagreements the LLM was right 33 times and the encoder 2
+times; on the 60 abstentions the encoder was right 19 times and the LLM 34 times, although neither was confident.
+So the queue holds the documents the encoder gets wrong (mostly the noisy ones), which is what a feedback set
+should contain, and also many the LLM would have routed correctly had its threshold been lower. These counts come
+from one replay of simulated traffic.
+
+**How feedback reaches the next model.** Not run: this step builds the queue and the export only.
+
+1. **Collect.** A reviewer labels items with `review/cli.py label`, then `export` writes a new versioned file
+   (`data/feedback_v2.jsonl`, never overwriting `v1`).
+2. **Build a training set.** A new versioned set: the original `train` split plus the feedback, with feedback
+   documents checked for near-duplicates of the golden set (`training/common.leaking_positions`, as for the
+   original split) and dropped if they match. The queue holds only hard cases, so training on it alone would
+   skew the class mix: mix the feedback into the full training split, and say how many copies it gets.
+3. **Retrain.** `training/encoder_modal.py` reads only the dataset's `train` split today, so it needs a
+   `--feedback` option that adds a feedback file; that change and the run (about 30 minutes of an L4) are the
+   next piece of work.
+4. **Score on the frozen golden set** (`data/golden_v1.jsonl`, hash-checked) with `eval/predict.py`, and
+   fit the temperature on validation data as before, because the thresholds depend on calibration.
+5. **Gate.** `uv run eval/check.py` must pass (macro-F1 within the tolerance of `results/thresholds.json`). Only
+   if the change is intended is `--update` run, in its own commit. Then re-run `eval/cascade.py` and
+   `monitoring/report.py`: the cascade thresholds and the drift reference were chosen for the old encoder.
+6. **Serve.** Copy the new weights to the `encoder-models` Volume under a new run name, point the router's
+   `ENCODER_RUN` at it, and keep the old run for rollback.
+
+**Do not train on the simulated file.** The replay documents are rows of the dataset's `test` split. Training
+on them would put test rows into the model and invalidate later comparisons on that split. `feedback_v1.jsonl` shows
+the format and the queue's contents; it is git-ignored, like the queue. A real feedback set would come from
+production documents, with human labels.
