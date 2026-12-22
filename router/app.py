@@ -26,6 +26,7 @@ from opentelemetry.trace import Span, Status, StatusCode, Tracer
 from pydantic import BaseModel, Field
 
 from router.cost import llm_cost, request_cost
+from router.guardrails import apply_guards, scan
 from router.policy import ABSTAIN, ESCALATE, ROUTE_LLM, Decision, Pred, decide, queue_for
 from router.review import ReviewQueue, review_reason
 
@@ -34,7 +35,7 @@ LLM_TIMEOUT_S = 15.0
 REQUEST_TIMEOUT_S = 30.0
 REVIEW_QUEUE = "review"
 LOG_FIELDS = ("ts", "id", "sha256", "chars", "encoder_label", "encoder_conf", "llm_label", "llm_conf",
-              "decision", "label", "queue", "latency_ms", "cost_usd", "error")
+              "decision", "label", "queue", "latency_ms", "cost_usd", "error", "flags", "guard")
 
 
 @dataclass(frozen=True)
@@ -105,7 +106,7 @@ def create_app(encoder: EncoderModel, escalator: Escalator, log: RequestLog,
                llm_timeout_s: float = LLM_TIMEOUT_S, request_timeout_s: float = REQUEST_TIMEOUT_S,
                t_encoder: float | None = None, t_llm: float | None = None,
                trust_agreement: bool | None = None, tracer: Tracer | None = None,
-               review: ReviewQueue | None = None) -> FastAPI:
+               review: ReviewQueue | None = None, guardrails: bool = True) -> FastAPI:
     tracer = tracer or trace.get_tracer("doc-router")  # a no-op tracer unless router.tracing installed an exporter
     # FastAPI 0.168 emits its own spans once a global tracer provider exists. Switched off, so the only spans
     # are the ones below, each reviewed for privacy, and `route` is the root of the trace.
@@ -128,7 +129,8 @@ def create_app(encoder: EncoderModel, escalator: Escalator, log: RequestLog,
             sp.set_attributes({"encoder.label": enc.label, "encoder.confidence": enc.confidence,
                                "encoder.cpu_s": enc.cpu_s})
         enc_pred = Pred(enc.label, enc.confidence)
-        out = dict(encoder=enc, llm=None, llm_error=None, models=["encoder"])
+        flags = scan(text) if guardrails else []  # on the text the models see (already truncated)
+        out = dict(encoder=enc, llm=None, llm_error=None, models=["encoder"], flags=flags, guard=None)
         first = decide(enc_pred, None, **knobs)
         if first.route == ESCALATE:
             out["models"].append(escalator.name)
@@ -154,10 +156,14 @@ def create_app(encoder: EncoderModel, escalator: Escalator, log: RequestLog,
                 decision = Decision(ABSTAIN, None)
             else:
                 decision = decide(enc_pred, Pred(out["llm"].label, out["llm"].confidence), **knobs)
+                if guardrails:
+                    guarded = apply_guards(decision, enc.label, [label for label, _ in enc.top3], out["llm"].label, flags)
+                    decision, out["guard"] = guarded.decision, guarded.guard
             out["decision"] = decision
             out["queue"] = queue_for(decision.label) if decision.label else REVIEW_QUEUE
             sp.set_attributes({"router.decision": decision.route, "router.queue": out["queue"],
-                               "router.label": decision.label or ""})
+                               "router.label": decision.label or "", "router.flags": ",".join(flags),
+                               "router.guard": out["guard"] or ""})
         return out
 
     @api.post("/route")
@@ -203,7 +209,7 @@ def create_app(encoder: EncoderModel, escalator: Escalator, log: RequestLog,
         record.update(encoder_label=enc.label, encoder_conf=enc.confidence,
                       llm_label=llm.label if llm else None, llm_conf=llm.confidence if llm else None,
                       decision=decision.route, label=label, queue=queue, latency_ms=latency_ms,
-                      cost_usd=cost, error=out["llm_error"])
+                      cost_usd=cost, error=out["llm_error"], flags=",".join(out["flags"]) or None, guard=out["guard"])
         log.write(record)
         return dict(label=label, queue=queue, confidence=confidence, decision=decision.route,
                     models_used=out["models"], latency_ms=latency_ms, cost_usd=cost, trace_id=trace_id)
