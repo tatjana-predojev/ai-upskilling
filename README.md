@@ -116,10 +116,10 @@ monitor if it went live: [`results/router.md`](results/router.md).
   it routes 8 documents wrongly and sends 6 to review, against 12 wrong for the encoder alone, 50 for `openai` and
   82 for `qwen`. Its auto-routed accuracy there is 97.3%, below the 99% rule it was chosen with on the 1,000-document
   sample, so the thresholds are a starting point.
-- **Deployed service** (`doc-router-api` on Modal, encoder on CPU): p95 0.6 s one request at a time, about
-  US$0.02 per 1,000 documents (busy time, excluding idle), and 4 s p95 with 8 in flight because the encoder runs one
-  forward pass at a time. The Modal image predates the tracing, review queue and guardrails and has not been
-  redeployed since.
+- **Deployed service** (`doc-router-api` on Modal, encoder on CPU, guardrails on): p95 0.66 s one request at a time,
+  about US$0.02 per 1,000 documents (busy time, excluding idle), and 3.5 s p95 with 8 in flight because the encoder runs
+  one forward pass at a time. Measured twice (2026-12-20 and, after the redeploy with the final code, 2026-12-22) with
+  matching results.
 - **Traces** (OpenTelemetry to a laptop Langfuse, [`infra/langfuse/`](infra/langfuse/README.md)), **drift monitoring**
   ([`results/monitoring.md`](results/monitoring.md): confidence and abstention caught the noisy-scan shift, class-level
   PSI the class shift, nothing the language shift), **review queue and feedback loop**

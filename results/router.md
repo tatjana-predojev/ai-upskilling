@@ -62,7 +62,7 @@ Golden set, every document through each option (the cascade rows come from the c
   within noise, and the sample's is the set the thresholds were tuned on.
 - **What it costs.** The cascade row uses the leaderboard's basis (the encoder's batched L4 seconds, `qwen-sft` at
   full load for the 3% of documents escalated), which is why the encoder alone and the cascade differ by little.
-  On the deployed CPU service the figure is US$0.0216 per 1,000 documents (busy seconds, one request at a time), and
+  On the deployed CPU service the figure is US$0.0234 per 1,000 documents (busy seconds, one request at a time), and
   the LLM part of that is about US$0.0006; the CPU forward pass is the rest. The comparison is therefore between
   two bases and the leaderboard column should not be set directly against the deployed figure.
 - **What the cascade does not remove.** The standing cost: a warm router container is about US$0.25 per hour, and a
@@ -70,7 +70,7 @@ Golden set, every document through each option (the cascade rows come from the c
   means a cold start of about 4 minutes, much longer than the 15 s escalation timeout, so documents that need the LLM
   right after an idle spell go to review (with `error: llm: ...` in the log). Escalating to `openai` instead has no
   standing cost (US$0.0112 per 1,000 documents on the sample) but missed the 99% rule on the sample.
-- **Latency.** The deployed p95 is 0.60 s at one request at a time and 4.0 s with 8 in flight, because the encoder
+- **Latency.** The deployed p95 is 0.66 s at one request at a time and 3.5 s with 8 in flight, because the encoder
   runs one forward pass at a time (details below).
 
 ## The deployed service
@@ -84,27 +84,34 @@ and label log-probability confidence of the cached predictions. Thresholds are t
 A failed or timed-out escalation goes to review, never to a queue. The request log holds no document text
 (an id, the SHA-256, the length, predictions, decision, latency, cost, and the exception class on error).
 
-**What the deployed numbers cover.** They were measured at step 2. Since then the repository's router gained
-tracing (step 3), the review queue (step 5) and the guardrails (step 6). Tracing and the review queue are only
-used by the laptop router, and the Modal app was not redeployed afterwards, so the Modal figures below are for the
-step 2 image. The scanner adds about 0.2 ms per document (p95 0.3 ms on the golden set), which does not change
-them, but the current image has not been deployed and measured.
+**What the deployed numbers cover.** They were measured twice: at step 2 (2026-12-20) and again on 2026-12-22,
+after steps 3 to 6, with the current code redeployed. The current image runs the guardrails (the scanner and the
+top-3 guard, which add about 0.2 ms per document). Tracing and the review queue are used by the laptop router only,
+so they are off on Modal. The second run also checks that the changed image builds and serves: it did, and the
+results match the first.
 
-## Run on the deployed app (2026-12-20)
+## Run on the deployed app (2026-12-20 and 2026-12-22)
 
 300 golden documents, `qwen-sft` server up, after an untimed warmup request. Client-side latency includes
-the network.
+the network. The 2026-12-22 rows are the current image (guardrails on) and are the figures used elsewhere.
 
-| Concurrency | p50 (ms) | p95 (ms) | Server-side p50 / p95 (ms) | USD per 1k docs | Route / route_llm / abstain |
-| --- | --- | --- | --- | --- | --- |
-| 1 | 440 | 596 | 300 / 459 | 0.0216 | 291 / 2 / 7 |
-| 8 | 2,920 | 3,995 | 2,774 / 3,851 | 0.0271 | 291 / 2 / 7 |
+| Run | Concurrency | p50 (ms) | p95 (ms) | Server-side p50 / p95 (ms) | USD per 1k docs | Route / route_llm / abstain |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-22 | 1 | 468 | 663 | 322 / 519 | 0.0234 | 291 / 2 / 7 |
+| 2026-12-22 | 8 | 2,983 | 3,480 | 2,832 / 3,337 | 0.0266 | 291 / 2 / 7 |
+| 2026-12-20 | 1 | 440 | 596 | 300 / 459 | 0.0216 | 291 / 2 / 7 |
+| 2026-12-20 | 8 | 2,920 | 3,995 | 2,774 / 3,851 | 0.0271 | 291 / 2 / 7 |
 
-- **GPU fallback not needed.** p95 at concurrency 1 is 0.60 s, under the 1 s limit, so the encoder stays on CPU.
+The two runs are close: p50 and p95 at concurrency 1 are 6 and 11% higher in the second and the concurrency 8 p95 is
+13% lower. I did not investigate the differences. The scanner (about 0.2 ms per document) is too small to explain
+tens of milliseconds, and each run is a single pass of 300 documents. The guards had nothing to do: none of the 602
+requests in the second run was flagged or refused.
+- **GPU fallback not needed.** p95 at concurrency 1 is 0.66 s (0.60 s in the first run), under the 1 s limit, so the encoder stays on CPU.
 - **Concurrency 8 is slow because of queueing, not slow inference.** The container runs one encoder forward
   pass at a time (about 0.3 s), so 8 in flight wait for each other (p50 about 8 x 0.35 s). Throughput is the same
   roughly 3 documents per second. More containers (`max_containers`) or batching would fix it; neither is done.
-- **Escalated documents** (9 of 300, 3%) took a p50 of 0.72 s at concurrency 1 against 0.30 s for the others.
+- **Escalated documents** (9 of 300, 3%) took a server-side p50 of 1.11 s at concurrency 1 against 0.32 s for the
+  others (0.72 s against 0.30 s in the first run; nine documents, so the LLM call's own variation shows).
 - **Cost** is the router container's busy seconds (forward pass) at the CPU and memory price in
   `serving/cost_analysis.py`, plus the LLM call for escalated documents (`qwen-sft` at the cached full-load
   cost per document). It excludes idle time, so the bill is higher: a warm container costs about
@@ -114,8 +121,8 @@ the network.
 
 ## Checks against the cached predictions
 
-From the server's request log of the concurrency 8 run, joined to `predictions/*_golden_v1.jsonl` by id
-(`uv run router/client.py --parity <log>`):
+From the server's request log (the 2026-12-22 runs; the first run gave the same results), joined to
+`predictions/*_golden_v1.jsonl` by id (`uv run router/client.py --parity <log>`):
 
 | Check | Result | Needed |
 | --- | --- | --- |
@@ -123,8 +130,8 @@ From the server's request log of the concurrency 8 run, joined to `predictions/*
 | Decision and label against the Step 1 simulation | 299 of 300 (99.7%) | match |
 | Escalations | 9 served, 8 simulated | |
 
-The one difference is document 5001: the encoder's confidence is 0.9003 on the GPU (so the simulation routes
-it) and just under 0.9 on the CPU, so it was escalated, and the LLM's 0.65 confidence is below `t_llm`, so it
+The one difference is document 5001, in both runs: the encoder's confidence is 0.9003 on the GPU (so the simulation
+routes it) and 0.894 on the CPU, so it was escalated, and the LLM's 0.65 confidence is below `t_llm`, so it
 went to review. A threshold sitting on a tiny numeric difference between GPU bf16 and CPU fp32; the label
 itself was the same. Auto-routed accuracy on the golden set is 97.3% (7 abstained), the same as the
 simulation, so the Step 1 result stands: the point meets 99% on the sample but not on the golden set.
@@ -135,6 +142,9 @@ simulation, so the Step 1 result stands: the point meets 99% on the sample but n
   Fixed by installing everything in one step with `tokenizers<0.23`. About 15 minutes of L4 time were billed
   waiting on that; the two runs used about 15 more. Total GPU time was roughly 30 minutes (about US$0.35),
   plus a few cents of CPU, no OpenAI calls. Both apps were stopped afterwards.
+- **Re-measure, 2026-12-22.** The router was redeployed with the current code (the image built in 80 s and the
+  container started in 23 s), then the two runs above. The vLLM app was up about 11 minutes (roughly US$0.15 of L4)
+  and the router app about 13 minutes of CPU, both stopped afterwards, and no OpenAI calls were made.
 - The Modal proxy token works as `Modal-Key` / `Modal-Secret` headers (split at the `.`).
 
 ## Tracing (step 3)
@@ -298,6 +308,6 @@ not from production.
   human-labelled traffic. The review queue's contents are the start of that data, but the feedback set built here
   is simulated from test rows and must not be used for training.
 - The review queue holds document text on disk without encryption.
-- The Modal image changed in steps 3 to 6 and was not redeployed and re-measured; the scanner and guards have been
-  run only through the app on the laptop, with cached LLM answers.
+- The deployed router (guardrails on) has been measured on clean golden documents only. Its behaviour under attack
+  was tested through the app on the laptop with cached LLM answers, not on Modal.
 - The attack set is static and the scanner's recall on unseen phrasings is low; an adaptive attacker was not tested.
